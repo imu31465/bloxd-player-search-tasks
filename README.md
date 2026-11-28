@@ -2471,3 +2471,18 @@ Controller #376 / [46154194610](https://github.com/imu31465/bloxd-player-search-
 The current progress state after Run #289 is expected to have `last_run_id=46153244797`, `total_runs_observed=274`, with cursor ends **801080 / 797831 / 792052 / 797348 / 793769** (workers 0–4). The five cycles remain `wrapped=false` / `completed=false`. The full refresh remains incomplete; the current known four-shard maximum is **3,509,345** from Census #23 and is far ahead of these cursors.
 
 The missing successful-fetch `:ok` journal cooldown is still not deployed: PR #16 remains open/unmerged due the private-repository required native test check repeatedly failing before runner allocation. See the PR #16 section above; do not claim 24-hour success cooldown is active.
+
+
+## Neon Free-plan capacity checkpoint — 2026-11-28 UTC
+
+A read-only Neon control-plane audit confirms the owning organization is on the **Free** plan. The four shard projects are each metered independently. Neon's current Free-plan limits are **100 CU-hours / month and 5 GB public network transfer / month per project**, **1 GB Postgres storage per project**, and **20 GB total storage across the organization** ([official plan documentation](https://neon.com/docs/introduction/plans); [Free-plan limits FAQ](https://github.com/neondatabase/website/blob/main/content/faqs/free-plan-limits-and-quotas.md)).
+
+Observed November 1–December 1 consumption period:
+- shard01: compute **72,520 CPU/CU-seconds = 20.14 CU-hours (20.1%)**; transfer **365,033,586 bytes (0.365 GB; 7.3%)**; default-branch logical size **346,546,176 bytes (0.347 GB; 34.7%)**.
+- shard02: compute **71,037 seconds = 19.73 CU-hours (19.7%)**; transfer **356,810,410 bytes (0.357 GB; 7.1%)**; logical size **336,363,520 bytes (0.336 GB; 33.6%)**.
+- shard03: compute **71,008 seconds = 19.72 CU-hours (19.7%)**; transfer **357,446,183 bytes (0.357 GB; 7.1%)**; logical size **337,461,248 bytes (0.337 GB; 33.7%)**.
+- shard04: compute **71,571 seconds = 19.88 CU-hours (19.9%)**; transfer **357,896,963 bytes (0.358 GB; 7.2%)**; logical size **336,633,856 bytes (0.337 GB; 33.7%)**.
+
+Across all four projects, logical storage totals **1,357,004,800 bytes (1.357 GB)**, or about **6.8%** of the Free-plan 20 GB organization-wide storage cap. All four main branches are ready. These counters were read from Neon project/branch metadata; no SQL writes, row changes, snapshot changes, plan changes, or paid upgrades were performed.
+
+This checkpoint is comfortably below the published Free-plan limits. Continue checking project-level compute and transfer separately; the compute and egress allowances are **not one shared four-project pool**. The database refresh must not respond to quota pressure by deleting rows or snapshots.
