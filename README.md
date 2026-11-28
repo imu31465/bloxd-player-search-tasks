@@ -2486,3 +2486,21 @@ Observed November 1–December 1 consumption period:
 Across all four projects, logical storage totals **1,357,004,800 bytes (1.357 GB)**, or about **6.8%** of the Free-plan 20 GB organization-wide storage cap. All four main branches are ready. These counters were read from Neon project/branch metadata; no SQL writes, row changes, snapshot changes, plan changes, or paid upgrades were performed.
 
 This checkpoint is comfortably below the published Free-plan limits. Continue checking project-level compute and transfer separately; the compute and egress allowances are **not one shared four-project pool**. The database refresh must not respond to quota pressure by deleting rows or snapshots.
+
+
+## Verified Enrichment Run #290 — 2026-11-28 UTC
+
+[Run #290 / 46154248736](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46154248736) completed successfully. Cutover gate, prepare, all five workers, and `notify-controller` passed. Prepare and all five worker logs pinned exact production runner SHA `1e5975e1e723607fb69667cde82e350444bd08b5`. Every worker used `--limit 1000 --sleep 0.7 --fetch-cap 400`; no obsolete probe args, probe429s, or fetch errors appeared.
+
+Worker results (workers 0–4):
+- w0: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics383, name7, games2; report400 rows / **69,952 bytes**; cursor **801080→803080**; HTTP200.
+- w1: fetched400 / changed400 / snapshots400; gone1, err0, skipped0, pending599; colour400, cosmetics392, name11, games7; report400 / **70,033 bytes**; cursor **797831→799836**; HTTP200.
+- w2: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics382, name5, games2; report400 / **69,021 bytes**; cursor **792052→794052**; HTTP200.
+- w3: fetched400 / changed400 / snapshots400; gone1, err0, skipped0, pending599; colour400, cosmetics389, name5, games2; report400 / **69,728 bytes**; cursor **797348→799353**; HTTP200.
+- w4: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics384, name2, games2; report400 / **68,761 bytes**; cursor **793769→795769**; HTTP200.
+
+Totals: **2,000 successful fetches**, **2,000 tracked-profile changes/snapshots**, **2 gone**, **0 errors**, **0 skips**, pending **2,998**. Field totals (categories may overlap): colour **2,000**, cosmetics **1,930**, name **30**, released-games **15**. All five report attachments totalled **2,000 rows / 347,495 bytes** and all five Discord webhooks returned **HTTP 200**.
+
+Continuation controller #377 / [46155172417](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46155172417) is active after Run #290; no writer was active at the last poll. Do not manually dispatch a writer. Wait for controller #377 to commit the progress state and either dispatch exactly one next bounded run or enter its protected writer-window wait. Four-shard Neon reconciliation and controller-owned progress-note updates remain blocked until both the controller and all writers are inactive and not queued.
+
+Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 795769**. All five cycles are still `wrapped=false` / `completed=false`. The full refresh remains incomplete; all cursors remain far below the latest known dataset maximum **3,509,345** from Census #23. PR #16's successful-fetch `:ok` cooldown is still not deployed because the private source repository's required native test job still fails before runner allocation; see the exact-head blocker section above.
