@@ -2358,3 +2358,40 @@ The source-repository native `Neon sharding tests` check Run [#70 / 46139530862]
 The census completed and the four-shard database reconciliation found no active writers. Because the recovered Census run did not produce a follow-up controller event, the controller was explicitly awakened by a workflow-file push. Controller [#363 / 46140000213](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46140000213) passed its recovery self-tests and writer guard, confirmed Census Run #22 was recent (13.7 minutes old), and resumed the existing full-profile chain with Enrich [#283 / 46140016755](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46140016755). Cutover and prepare passed; all five workers started and all five live-SP-token resolution steps passed.
 
 To prevent this handoff gap on future scans, the census workflow now has a success-gated `notify-controller` job. After all four scan jobs and the finalizer succeed, it dispatches the continuation controller with the workflow's `actions: write` token permission. The controller's push trigger also watches changes to `census.yml`, so changes to the handoff itself wake the safety-gated controller. The next controller run during Enrich #283 correctly refused to start a second writer (`writer-active-or-queued:Enrich continuation#283`).
+
+
+## Verified Enrichment Runs #280–#287 — 2026-11-28 UTC
+
+All eight consecutive runs completed successfully: cutover, prepare, five workers, and notification/controller handoff. Every prepare and all 40 worker logs pinned production runner SHA `5ecd484fd0ae1524992dead43bfa99b629165c12`, with exact worker arguments `--limit 1000 --sleep 0.7 --fetch-cap 400`. No removed probe arguments or probe429 activity appeared.
+
+| Run | Run ID | Successful fetches | Tracked changes / snapshots | Gone | Fetch errors |
+|---:|---:|---:|---:|---:|---:|
+| #280 | [46134102423](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46134102423) | 2,000 | 2,000 | 1 | 0 |
+| #281 | [46135031369](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46135031369) | 2,000 | 2,000 | 1 | 1 |
+| #282 | [46137975925](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46137975925) | 2,000 | 1,656 | 1 | 0 |
+| #283 | [46140016755](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46140016755) | 2,000 | 2,000 | 1 | 0 |
+| #284 | [46142740229](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46142740229) | 2,000 | 2,000 | 2 | 0 |
+| #285 | [46143678251](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46143678251) | 2,000 | 2,000 | 0 | 0 |
+| #286 | [46147616906](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46147616906) | 2,000 | 2,000 | 2 | 0 |
+| #287 | [46148648893](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46148648893) | 2,000 | 2,000 | 1 | 0 |
+| **Total** | **8 runs** | **16,000** | **15,656** | **9** | **1** |
+
+The one HTTP 502 occurred in Run #281 on worker 0 at its retained cursor **785070**. Run #282 resumed from that exact cursor, successfully fetched through the batch, and advanced to **787070** with no further fetch error; only 56 profiles in that worker had tracked-field differences. This confirms the retry/cursor path operationally, but final recovery acceptance still requires later `players.updated_at` and latest snapshot timestamps later than the error time in a safe read-only Neon window.
+
+All **40/40** worker notifications generated `profile_changes_*.txt` reports with row counts and attachment sizes, then delivered via Discord **HTTP 200**. Across these runs the reports contain **15,656 player rows** and total **2,743,471 attachment bytes**. Social URLs and raw cosmetic data remain redacted. Statistics-only and super-only rank churn remain filtered.
+
+Run #287 cursor ends (workers 0–4): **797080 / 793826 / 788052 / 793348 / 789764**. Its worker counts were 400 fetched/changed/snapshots each, one gone, zero fetch errors/skips, and pending 600/600/600/600/599. Its report attachments were 71,430 / 70,874 / 69,545 / 71,959 / 70,522 bytes; all five webhooks returned HTTP 200.
+
+Controller #372 / [46149538540](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46149538540) processed Run #287, committed controller-owned progress (`last_run_id=46148648893`, `total_runs_observed=272`), passed the protected census/writer guard, and dispatched Enrich #288 / [46149588703](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46149588703). Run #288 is the only active writer at this checkpoint. Do not dispatch another writer or run Neon reads while it or a continuation controller is active.
+
+The latest completed four-shard reconciliation predates this batch: canonical Census Run #23 / [46144478197](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46144478197) is the latest known successful census, and the prior post-census reconciliation reported 3,306,936 players, maximum ID 3,471,345, 780,932 snapshots and zero orphans. This is not a post-Run-287 reconciliation; refresh all four shards, cursor persistence and the held #281 HTTP502 timestamp evidence only in a verified no-writer/no-controller window.
+
+All five full-refresh cycles remain `wrapped=false` and `completed=false`; the initial full refresh is not complete. The latest cursors have not yet passed the current known maximum, wrapped below 242336, and advanced back through the boundary with zero pending work.
+
+## PR #16 — latest native-check retry
+
+PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) remains open/unmerged at exact head `868911a48d3e8ed3d0236c8f95b472d01d82e021`. Exact-head candidate validation Run #5 / [46139548311](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46139548311) verified that exact SHA, passed compileall, all 59 unit/SQLite tests, and disposable PostgreSQL four-shard writer integration.
+
+The source repository's required native `Neon sharding tests` Run #70 / [46139530862](https://github.com/imu31465/bloxd-player-search/actions/runs/46139530862), attempt 3, again failed before a runner or test step was allocated: latest job `runner_id=0`, empty runner name, `steps=[]`, and `logs_url=null`. Pinning the workflow to Ubuntu 24.04 did not fix runner allocation. PR comment [7239849165](https://github.com/imu31465/bloxd-player-search/pull/16#issuecomment-7239849165) records the exact evidence. No required-check bypass or manual merge was made.
+
+The production runner therefore still lacks the PR16 successful `:ok` journal persistence. Do not state that the 24-hour successful-fetch cooldown is active until PR16's native required check is green and the change is merged.
