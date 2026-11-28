@@ -2435,3 +2435,8 @@ Census [#23 / 46144478197](https://github.com/imu31465/bloxd-player-search-tasks
 - Finalizer: **38,645 found**, **36,797 added**, total database player count **3,343,733**, maximum player ID **3,509,345**, highest hit offset **40,000/40,000**, and next frontier cursor **3,507,345** (2,000-ID overlap). Elapsed **370 seconds**. Discord census notification accepted with **HTTP204**.
 - This is the latest census finalizer evidence, not a read-only four-shard reconciliation. It establishes the known max ID for full-refresh cursor progress; snapshot totals, empty/nonempty cosmetics, orphan counts, and persisted enrich cursor matches still require a safe no-writer/no-controller Neon read window.
 - The current enrich cursors after Run #288 are about **790k–799k**, far below the newly observed max **3,509,345**. The five cycles remain unwrapped and incomplete; each worker still has millions of records ahead before wraparound can be accepted.
+
+
+### Rolling aggregate Runs #280–#288
+
+Across the nine consecutively audited runs: **18,000 successful profile fetches**, **17,656 tracked-field changes/snapshots**, **10 gone**, **1 transient HTTP502**, **0 skipped IDs**. Per-field counts (overlap possible): colour **15,624**, cosmetics **15,014**, name **236**, released-games **141**, rank **2**. All 45 worker notifications prepared **17,656 report rows / 3,092,302 attachment bytes** and all **45/45** Discord webhook deliveries returned HTTP200. One HTTP502 at Run #281 cursor785070 was retried in Run #282 from the exact retained cursor and advanced; its final acceptance still awaits later player and snapshot timestamp confirmation on a safe read-only Neon window.
