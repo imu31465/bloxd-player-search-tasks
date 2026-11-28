@@ -2440,3 +2440,14 @@ Census [#23 / 46144478197](https://github.com/imu31465/bloxd-player-search-tasks
 ### Rolling aggregate Runs #280–#288
 
 Across the nine consecutively audited runs: **18,000 successful profile fetches**, **17,656 tracked-field changes/snapshots**, **10 gone**, **1 transient HTTP502**, **0 skipped IDs**. Per-field counts (overlap possible): colour **15,624**, cosmetics **15,014**, name **236**, released-games **141**, rank **2**. All 45 worker notifications prepared **17,656 report rows / 3,092,302 attachment bytes** and all **45/45** Discord webhook deliveries returned HTTP200. One HTTP502 at Run #281 cursor785070 was retried in Run #282 from the exact retained cursor and advanced; its final acceptance still awaits later player and snapshot timestamp confirmation on a safe read-only Neon window.
+
+
+## PR #16 exact-head review — successful-fetch cooldown deployment remains blocked
+
+As of 2026-11-28 UTC, PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) is open and unmerged at exact head `868911a48d3e8ed3d0236c8f95b472d01d82e021`, targeting the `runner` branch. The candidate changes success-path attempt-journal persistence, makes journal/cursor commit failure fail closed, marks malformed profiles as retryable errors, and adds control-shard persistence assertions.
+
+The public task-repository exact-head validator [Run #5 / 46139548311](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46139548311) fetched and explicitly verified that exact SHA. `compileall`, all **59 unit/SQLite tests**, and the disposable PostgreSQL 16 four-shard writer integration passed, including control-shard-only bulk `:ok` / `:gone` journal persistence.
+
+The private source repository's native required `tests` check [Run #70 / 46139530862](https://github.com/imu31465/bloxd-player-search/actions/runs/46139530862), attempt 3, still fails before test execution: its only job has `runner_id=0`, empty runner name and steps, and no downloadable logs. The same no-runner result occurred on earlier attempts; switching the workflow to `ubuntu-24.04` did not change it. No further blind retries are justified without an account-side runner/billing setting change, which is not visible through the connected GitHub access. This is a confirmed runner-allocation blocker; the underlying account-side cause is not confirmed.
+
+No required check was bypassed and no merge was attempted. The current production runner remains at `1e5975e1e723607fb69667cde82e350444bd08b5`; its only change after `5ecd484fd0ae1524992dead43fba99b629165c12` is documentation in `README_SYSTEMS.md`. Successful `:ok` journal writes are therefore **not deployed**. The full-profile refresh continues using the currently merged code; the success 24-hour cooldown must not be claimed as active until PR #16 is merged and deployed.
