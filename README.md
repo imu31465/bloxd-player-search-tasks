@@ -2404,3 +2404,23 @@ The latest exact-head native `Neon sharding tests` attempt on private source PR 
 GitHub documents that standard hosted runners in public repositories are free, while private-repository runners draw from the account's monthly included compute allowance and may require billing for further use ([Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage), [GitHub Actions usage billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)). GitHub Status showed all systems operational on November 28, 2026 ([status history](https://www.githubstatus.com/)). This makes a private-account included-compute/spending restriction or private-repository Actions policy a leading explanation for the private-vs-public failure split, but the account billing/policy settings are not exposed through the connected GitHub API; this diagnosis is not confirmed. Do not keep changing workflow YAML or bypass the required check based on speculation.
 
 No PR #16 native check is green; PR remains open/unmerged. The exact-head public validation is strong independent evidence but does not replace the native required check. The successful `:ok` journal cooldown implementation is still not deployed.
+
+
+## Verified Enrichment Run #288 — 2026-11-28 UTC
+
+[Run #288 / 46149588703](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46149588703) completed successfully. Cutover gate, prepare, all five workers, and `notify-controller` passed. Prepare and all five worker logs pinned exact private production runner SHA `5ecd484fd0ae1524992dead43bfa99b629165c12`, with `--limit 1000 --sleep 0.7 --fetch-cap 400`. There were no probe arguments, probe429s, or fetch errors.
+
+Worker results (workers 0–4):
+- w0: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour383, cosmetics383, name10, games6; report400 rows / **70,457 bytes**; cursor **797080→799080**; HTTP200.
+- w1: fetched400 / changed400 / snapshots400; gone1, err0, skipped0, pending599; colour386, cosmetics386, name8, games3; report400 / **69,407 bytes**; cursor **793826→795831**; HTTP200.
+- w2: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics380, name9, games6; report400 / **69,707 bytes**; cursor **788052→790052**; HTTP200.
+- w3: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics383, name7, games1; report400 / **68,320 bytes**; cursor **793348→795348**; HTTP200.
+- w4: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics388, name11, games4; report400 / **70,940 bytes**; cursor **789764→791764**; HTTP200.
+
+Totals: **2,000 successful fetches**, **2,000 tracked-profile changes/snapshots**, **1 gone**, **0 errors**, **0 skips**, pending **2,999**. Field totals (categories may overlap): colour **1,969**, cosmetics **1,920**, name **45**, released-games **20**. Per-player reports totalled **2,000 rows / 348,831 attachment bytes** and all five Discord webhook posts returned **HTTP 200**.
+
+Controller #373 / [46150506117](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46150506117) is processing the completed run and owns the next continuation. At the latest checkpoint, it is the only active controller; no enrichment/census/sweep writer is active or queued. The controller has not yet completed or dispatched the next pass. Do not read Neon until the controller exits and there is no active or queued writer/controller.
+
+`ENRICH_PROGRESS.json` has been committed by the run's notify handoff and now records `last_run_id=46149588703`, `total_runs_observed=273`, with persisted cursor values still pending independent safe-window comparison against the five worker ends above. All five worker cycles remain `wrapped=false` / `completed=false`.
+
+The source `runner` branch also received a documentation-only update, commit `1e5975e1e723607fb69667cde82e350444bd08b5`, clarifying that the successful-fetch `:ok` journal cooldown is not deployed until PR #16 merges. Its parent is the current production runner `5ecd484fd0ae1524992dead43bfa99b629165c12`; only `README_SYSTEMS.md` changed, no runtime code changed.
