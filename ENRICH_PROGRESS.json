@@ -2,59 +2,59 @@
   "status": "running",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
-  "total_runs_observed": 274,
+  "total_runs_observed": 275,
   "completed_shards": [],
-  "last_run_id": 46153244797,
-  "last_seen_at": "2026-11-28T14:21:25.431137+00:00",
+  "last_run_id": 46154248736,
+  "last_seen_at": "2026-11-28T14:32:47.309665+00:00",
   "latest_workers": {
     "0": {
-      "cursor_start": 799080,
-      "cursor_end": 801080,
+      "cursor_start": 801080,
+      "cursor_end": 803080,
       "err": 0,
       "probe429": 0,
       "pending": 600,
       "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-28T14:17:27.5305668Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 381 name 6 games 3), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 799080->801080 · 402s · ABORTED (fetch cap 400 reached) [mode=cursor shard=0/5]",
+      "summary": "2026-11-28T14:32:07.9971276Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 383 name 7 games 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 801080->803080 · 562s · ABORTED (fetch cap 400 reached) [mode=cursor shard=0/5]",
       "retry_count": 0
     },
     "1": {
-      "cursor_start": 795831,
-      "cursor_end": 797831,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-28T14:19:52.3534483Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 384 name 9 games 4), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 795831->797831 · 537s · ABORTED (fetch cap 400 reached) [mode=cursor shard=1/5]",
-      "retry_count": 0
-    },
-    "2": {
-      "cursor_start": 790052,
-      "cursor_end": 792052,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-28T14:19:09.2540043Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 392 name 7 games 5), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 790052->792052 · 495s · ABORTED (fetch cap 400 reached) [mode=cursor shard=2/5]",
-      "retry_count": 0
-    },
-    "3": {
-      "cursor_start": 795348,
-      "cursor_end": 797348,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-28T14:19:13.8593875Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 385 games 5 name 6), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 795348->797348 · 510s · ABORTED (fetch cap 400 reached) [mode=cursor shard=3/5]",
-      "retry_count": 0
-    },
-    "4": {
-      "cursor_start": 791764,
-      "cursor_end": 793769,
+      "cursor_start": 797831,
+      "cursor_end": 799836,
       "err": 0,
       "probe429": 0,
       "pending": 599,
       "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-28T14:20:47.5272058Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 385 games 1 name 6), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 791764->793769 · 588s · ABORTED (fetch cap 400 reached) [mode=cursor shard=4/5]",
+      "summary": "2026-11-28T14:29:47.3146483Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 392 name 11 games 7), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 797831->799836 · 446s · ABORTED (fetch cap 400 reached) [mode=cursor shard=1/5]",
+      "retry_count": 0
+    },
+    "2": {
+      "cursor_start": 792052,
+      "cursor_end": 794052,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-28T14:29:26.3962917Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 382 name 5 games 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 792052->794052 · 421s · ABORTED (fetch cap 400 reached) [mode=cursor shard=2/5]",
+      "retry_count": 0
+    },
+    "3": {
+      "cursor_start": 797348,
+      "cursor_end": 799353,
+      "err": 0,
+      "probe429": 0,
+      "pending": 599,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-28T14:30:09.9801656Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 389 name 5 games 2), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 797348->799353 · 470s · ABORTED (fetch cap 400 reached) [mode=cursor shard=3/5]",
+      "retry_count": 0
+    },
+    "4": {
+      "cursor_start": 793769,
+      "cursor_end": 795769,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-28T14:30:52.9808465Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 384 name 2 games 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 793769->795769 · 503s · ABORTED (fetch cap 400 reached) [mode=cursor shard=4/5]",
       "retry_count": 0
     }
   },
