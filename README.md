@@ -2451,3 +2451,23 @@ The public task-repository exact-head validator [Run #5 / 46139548311](https://g
 The private source repository's native required `tests` check [Run #70 / 46139530862](https://github.com/imu31465/bloxd-player-search/actions/runs/46139530862), attempt 3, still fails before test execution: its only job has `runner_id=0`, empty runner name and steps, and no downloadable logs. The same no-runner result occurred on earlier attempts; switching the workflow to `ubuntu-24.04` did not change it. No further blind retries are justified without an account-side runner/billing setting change, which is not visible through the connected GitHub access. This is a confirmed runner-allocation blocker; the underlying account-side cause is not confirmed.
 
 No required check was bypassed and no merge was attempted. The current production runner remains at `1e5975e1e723607fb69667cde82e350444bd08b5`; its only change after `5ecd484fd0ae1524992dead43fba99b629165c12` is documentation in `README_SYSTEMS.md`. Successful `:ok` journal writes are therefore **not deployed**. The full-profile refresh continues using the currently merged code; the success 24-hour cooldown must not be claimed as active until PR #16 is merged and deployed.
+
+
+## Verified Enrichment Run #289 — 2026-11-28 UTC
+
+[Run #289 / 46153244797](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46153244797) completed successfully. Cutover gate, prepare, all five workers, and `notify-controller` passed. Prepare and every worker log pinned the exact production runner SHA `1e5975e1e723607fb69667cde82e350444bd08b5`. This runner commit is documentation-only relative to the last merged runtime base `5ecd484fd0ae1524992dead43fba99b629165c12`. Every worker used `--limit 1000 --sleep 0.7 --fetch-cap 400`; no removed probe arguments, probe429s, or fetch errors appeared.
+
+Worker results (workers 0–4):
+- w0: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics381, name6, games3; report400 rows / **68,978 bytes**; cursor **799080→801080**; HTTP200.
+- w1: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics384, name9, games4; report400 / **69,693 bytes**; cursor **795831→797831**; HTTP200.
+- w2: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics392, name7, games5; report400 / **70,704 bytes**; cursor **790052→792052**; HTTP200.
+- w3: fetched400 / changed400 / snapshots400; gone0, err0, skipped0, pending600; colour400, cosmetics385, name6, games5; report400 / **70,084 bytes**; cursor **795348→797348**; HTTP200.
+- w4: fetched400 / changed400 / snapshots400; gone1, err0, skipped0, pending599; colour400, cosmetics385, name6, games1; report400 / **70,754 bytes**; cursor **791764→793769**; HTTP200.
+
+Totals: **2,000 successful profile fetches**, **2,000 tracked-profile changes/snapshots**, **1 gone**, **0 errors**, **0 skips**, pending **2,999**. Field totals (categories may overlap): colour **2,000**, cosmetics **1,927**, name **34**, released-games **18**. All five per-player attachments totalled **2,000 rows / 350,213 bytes**, and all five webhook deliveries returned **HTTP 200**.
+
+Controller #376 / [46154194610](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46154194610) successfully committed Run #289 progress and dispatched Run #290 / [46154248736](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46154248736). Run #290 has passed its cutover gate; prepare was still in progress at the latest check. It is the active writer; do not run Neon reconciliation or edit controller-owned `ENRICH_PROGRESS.json` until the writer and continuation controller are both inactive.
+
+The current progress state after Run #289 is expected to have `last_run_id=46153244797`, `total_runs_observed=274`, with cursor ends **801080 / 797831 / 792052 / 797348 / 793769** (workers 0–4). The five cycles remain `wrapped=false` / `completed=false`. The full refresh remains incomplete; the current known four-shard maximum is **3,509,345** from Census #23 and is far ahead of these cursors.
+
+The missing successful-fetch `:ok` journal cooldown is still not deployed: PR #16 remains open/unmerged due the private-repository required native test check repeatedly failing before runner allocation. See the PR #16 section above; do not claim 24-hour success cooldown is active.
