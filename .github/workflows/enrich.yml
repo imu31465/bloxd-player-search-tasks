@@ -8,18 +8,16 @@ on:
     paths:
       - "ENRICH_NOW.json"
   schedule:
-    # Daily: probe 429 storms are per-runner-IP luck, so a failed or
-    # degraded run should retry on a fresh runner the next day instead of
-    # waiting two days (public runners are free).
+    # Daily safety-net entry point. The continuation controller owns the
+    # bounded follow-up batches and respects census/sweep writer windows.
     - cron: "37 1 * * *"
   workflow_dispatch:
     inputs:
       force_ids:
         description: >-
-          Comma-separated player ids to social-fetch right now, bypassing
-          the A-gate skip rules - e.g. 3734 for a rename the cursor has not
-          wrapped around to yet. When set, only these ids are processed
-          (the regular drip is skipped) and the stored cursor is not moved.
+          Comma-separated player IDs to force-refresh immediately, bypassing
+          the shared journal cooldowns. When set, only these IDs are processed
+          (the regular cursor batch is skipped) and the stored cursor is not moved.
         required: false
         default: ""
       continue_chain:
