@@ -2424,3 +2424,14 @@ Controller #373 / [46150506117](https://github.com/imu31465/bloxd-player-search-
 `ENRICH_PROGRESS.json` has been committed by the run's notify handoff and now records `last_run_id=46149588703`, `total_runs_observed=273`, with persisted cursor values still pending independent safe-window comparison against the five worker ends above. All five worker cycles remain `wrapped=false` / `completed=false`.
 
 The source `runner` branch also received a documentation-only update, commit `1e5975e1e723607fb69667cde82e350444bd08b5`, clarifying that the successful-fetch `:ok` journal cooldown is not deployed until PR #16 merges. Its parent is the current production runner `5ecd484fd0ae1524992dead43bfa99b629165c12`; only `README_SYSTEMS.md` changed, no runtime code changed.
+
+
+## Canonical Census Run #23 — latest known dataset frontier (2026-11-28 UTC)
+
+Census [#23 / 46144478197](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46144478197) completed successfully before Enrich #288:
+- Prepare and all four scans plus finalizer succeeded. Prepare and scan runners pinned source SHA `5ecd484fd0ae1524992dead43bfa99b629165c12`.
+- Census scanned the 40,000-ID range **3,469,346–3,509,345** in four contiguous 10,000-ID shards, with zero chunk errors.
+- Per shard (index0–3): found **9,742 / 9,691 / 9,591 / 9,621**; added **7,894 / 9,691 / 9,591 / 9,621**. Shard0 preserved **1,848** existing enriched player rows instead of overwriting them.
+- Finalizer: **38,645 found**, **36,797 added**, total database player count **3,343,733**, maximum player ID **3,509,345**, highest hit offset **40,000/40,000**, and next frontier cursor **3,507,345** (2,000-ID overlap). Elapsed **370 seconds**. Discord census notification accepted with **HTTP204**.
+- This is the latest census finalizer evidence, not a read-only four-shard reconciliation. It establishes the known max ID for full-refresh cursor progress; snapshot totals, empty/nonempty cosmetics, orphan counts, and persisted enrich cursor matches still require a safe no-writer/no-controller Neon read window.
+- The current enrich cursors after Run #288 are about **790k–799k**, far below the newly observed max **3,509,345**. The five cycles remain unwrapped and incomplete; each worker still has millions of records ahead before wraparound can be accepted.
