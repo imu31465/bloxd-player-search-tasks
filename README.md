@@ -16,7 +16,7 @@ source and player data are not copied here.
 > 10 minutes. The social sweep is manual recovery. Older PR #16 / pre-merge
 > claims below are historical and superseded by the PR #17 rollout record.
 
-## Latest verified operational checkpoint — 2026-11-29 06:45 UTC
+## Latest verified operational checkpoint — 2026-11-29 06:58 UTC
 
 - Production cutover remains enabled in `CUTOVER.json`; scheduled writers target four distinct Neon shard projects. **No paid Actions usage, billing change, or plan upgrade is part of this rollout.** All validation and continuation use this public task repository's hosted runners.
 - PR #17 is merged at runtime source SHA `94f36d9f7e5202c3d8b015a94fff69a79d8850a0`. Current source `runner` tip is **`ca226e0528bea691b0c8885f91fc29ef8c76d666`**. Five documentation-only commits after PR #17 merge change only `README_SYSTEMS.md`, not runtime source.
@@ -24,7 +24,7 @@ source and player data are not copied here.
 - Enrich Runs **#315–#321** were seven successful live canaries on source SHA `ece2249039808b66268f584971c3034fe526bde2`. Prepare and all five workers pinned that SHA, used `--write-batch-size 25`, persisted attempt journals and delivered all Discord reports with HTTP200. Mean duration was **355.3s** vs Run #314 baseline **488.4s** (about **27.3% faster**); full-load Runs #315–#320 averaged **358.3s** (about **26.6% faster**). API pacing remains five workers / sleep0.7 / cap400.
 - Run #321 / [46233481968](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46233481968) stored 1,894 successful profiles/snapshots, one gone, zero errors, 706 successful-cooldown skips and pending2,399 at designed fetch caps. Cursor ends0–4: **865076 / 860361 / 854772 / 858573 / 855834**. Run #319 worker0's transient error was held at its cursor in #320 and successfully recovered in #321.
 - Census #34 / [46231743535](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46231743535) completed with added33,147, total3,709,402, max ID**3,927,312**, overlap cursor3,925,312.
-- Controller #424 / [46234006832](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46234006832) remains the sole active controller in the safe-writer wait. No Enrich/Census/sweep writer is active or queued at the latest check. It must honor the hourly :47 UTC Census reservation and 15-minute grace, then dispatch exactly one Enrich pass. Do not manually dispatch or cancel it.
+- Controller #424 / [46234006832](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46234006832) remains the sole active controller in the safe-writer wait. At 06:58 UTC no Enrich/Census/sweep writer is active or queued. The 06:47 UTC Census reservation's 15-minute arrival grace ends at 07:02 UTC; the controller should pass the existing writer guard after that point and dispatch exactly one Enrich pass if no delayed Census appears. Do not manually dispatch or cancel it.
 - The pre-check defect discovered by controller #415 was fixed in task workflow commit `5b568d49326e34e6784c25d2bf7c33da505f9b86`; the controller now waits in the actual shared-writer guard instead of exiting early.
 - The full initial refresh remains incomplete. Each worker must pass max ID3,927,312, wrap below boundary242,336, then return through that boundary with zero unresolved errors/pending. Do not edit controller-owned progress or query Neon while a controller/writer is active; final four-shard reconciliation and cursor parity are still required.
 
