@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Safely migrate controller progress for a modulo partition refinement.
+
+The matching database cursors are inherited by the private source worker from
+the old cursor namespace. This script changes controller metadata only; it
+never reads or writes Neon and never changes a cursor value.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def _positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a positive integer")
+    try:
+        result = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a positive integer") from exc
+    if result < 1:
+        raise ValueError(f"{name} must be a positive integer")
+    return result
+
+
+def migrate_progress(progress: dict[str, Any], config: dict[str, Any]) -> bool:
+    """Refine worker_cycles and completed_shards; return True when changed."""
+    target_count = _positive_int(config.get("worker_count"), "worker_count")
+    source_count = _positive_int(config.get("migration_from_count"), "migration_from_count")
+    target_namespace = config.get("cursor_namespace")
+    source_namespace = config.get("migration_from_namespace")
+
+    if not isinstance(target_namespace, str) or not target_namespace:
+        raise ValueError("cursor_namespace must be a non-empty string")
+    if not isinstance(source_namespace, str) or not source_namespace:
+        raise ValueError("migration_from_namespace must be a non-empty string")
+    if target_namespace == source_namespace:
+        raise ValueError("cursor migration requires a new namespace")
+    if target_count <= source_count or target_count % source_count:
+        raise ValueError("target worker_count must be a strict integer multiple of source count")
+    if progress.get("status") != "running":
+        raise ValueError("only a running full-pass state may be partition-migrated")
+
+    current_count = _positive_int(
+        progress.get("worker_count", source_count),
+        "current worker_count",
+    )
+    current_namespace = progress.get("cursor_namespace", source_namespace)
+    if current_count == target_count:
+        if current_namespace != target_namespace:
+            raise ValueError("worker_count already matches but cursor namespace does not")
+        return False
+    if current_count != source_count or current_namespace != source_namespace:
+        raise ValueError(
+            "progress worker count/namespace does not match the declared migration source"
+        )
+
+    old_cycles = progress.get("worker_cycles")
+    if not isinstance(old_cycles, dict):
+        raise ValueError("worker_cycles must be an object")
+    for source_index in range(source_count):
+        cycle = old_cycles.get(str(source_index))
+        if not isinstance(cycle, dict):
+            raise ValueError(f"source worker cycle {source_index} is missing")
+        if not isinstance(cycle.get("start_cursor"), int) or cycle["start_cursor"] < 1:
+            raise ValueError(f"source worker cycle {source_index} has an invalid start_cursor")
+        if not isinstance(cycle.get("wrapped"), bool) or not isinstance(cycle.get("completed"), bool):
+            raise ValueError(f"source worker cycle {source_index} has invalid completion flags")
+
+    old_completed = progress.get("completed_shards", [])
+    if not isinstance(old_completed, list) or any(
+        not isinstance(index, int) or index < 0 or index >= source_count
+        for index in old_completed
+    ):
+        raise ValueError("completed_shards does not match the source worker count")
+    completed_source = set(old_completed)
+    completed_source.update(
+        index for index in range(source_count)
+        if old_cycles[str(index)].get("completed") is True
+    )
+
+    new_cycles: dict[str, dict[str, Any]] = {}
+    new_completed: list[int] = []
+    mapping: list[int] = []
+    for target_index in range(target_count):
+        source_index = target_index % source_count
+        mapping.append(source_index)
+        new_cycles[str(target_index)] = copy.deepcopy(old_cycles[str(source_index)])
+        if source_index in completed_source:
+            new_cycles[str(target_index)]["completed"] = True
+            new_completed.append(target_index)
+
+    progress["previous_worker_count"] = source_count
+    progress["worker_count"] = target_count
+    progress["cursor_namespace"] = target_namespace
+    progress["worker_cycles"] = new_cycles
+    progress["completed_shards"] = sorted(new_completed)
+    progress["partition_migration"] = {
+        "from_worker_count": source_count,
+        "to_worker_count": target_count,
+        "from_namespace": source_namespace,
+        "to_namespace": target_namespace,
+        "source_partition_for_target": mapping,
+        "last_processed_run_id": progress.get("last_run_id"),
+        "migrated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+    return True
+
+
+def self_test() -> None:
+    base = {
+        "status": "running",
+        "worker_cycles": {
+            str(index): {
+                "start_cursor": 242336,
+                "wrapped": index in {2, 4},
+                "completed": index == 4,
+            }
+            for index in range(5)
+        },
+        "completed_shards": [4],
+        "last_run_id": 12345,
+    }
+    config = {
+        "worker_count": 10,
+        "migration_from_count": 5,
+        "cursor_namespace": "census_enrich_cursor_v2",
+        "migration_from_namespace": "census_enrich_cursor",
+    }
+    changed = migrate_progress(base, config)
+    assert changed is True
+    assert base["worker_count"] == 10
+    assert base["cursor_namespace"] == "census_enrich_cursor_v2"
+    assert base["completed_shards"] == [4, 9]
+    assert base["worker_cycles"]["0"] == base["worker_cycles"]["5"]
+    assert base["worker_cycles"]["4"] == base["worker_cycles"]["9"]
+    assert base["worker_cycles"]["2"]["wrapped"] is True
+    assert migrate_progress(base, config) is False
+    for bad in (
+        {**config, "worker_count": 8},
+        {**config, "worker_count": 5},
+        {**config, "cursor_namespace": "census_enrich_cursor"},
+    ):
+        sample = {
+            "status": "running",
+            "worker_cycles": {
+                str(index): {"start_cursor": 242336, "wrapped": False, "completed": False}
+                for index in range(5)
+            },
+            "completed_shards": [],
+        }
+        try:
+            migrate_progress(sample, bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"invalid migration config was accepted: {bad}")
+    missing = {
+        "status": "running",
+        "worker_cycles": {},
+        "completed_shards": [],
+    }
+    try:
+        migrate_progress(missing, config)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("missing source cycles must fail closed")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--migrate", nargs=2, metavar=("CONFIG_JSON", "PROGRESS_JSON"))
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        print("partition progress migration self-test passed")
+        return 0
+    if args.migrate:
+        config_path, progress_path = map(Path, args.migrate)
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        progress = json.loads(progress_path.read_text(encoding="utf-8"))
+        changed = migrate_progress(progress, config)
+        if changed:
+            progress_path.write_text(
+                json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        print("changed=" + str(changed).lower())
+        print("worker_count=" + str(progress.get("worker_count")))
+        print("cursor_namespace=" + str(progress.get("cursor_namespace")))
+        return 0
+    parser.error("choose --self-test or --migrate")
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"partition progress migration failed closed: {exc}", file=sys.stderr)
+        raise SystemExit(1)
