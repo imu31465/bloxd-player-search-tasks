@@ -1,7 +1,7 @@
 {
-  "source_sha": "ece2249039808b66268f584971c3034fe526bde2",
+  "source_sha": "2c90b68500fc9458bb4046f41cfb658cf43f5f6b",
   "pull_request": 17,
-  "purpose": "Final exact-current-runner validation after documentation-only accounting correction; compileall, complete unit/SQLite suite and four-disposable-shard PostgreSQL integration",
-  "created_at": "2026-11-29T04:50:00Z",
-  "note": "Current private runner branch tip. Compare against d26a37e873b4ff225d6b94af460bae4d113332b6 confirms README_SYSTEMS.md is the only changed file. Validate this exact SHA on public task repo runners only. Never use private repository Actions or production Neon."
+  "purpose": "Validate exact current runner tip after README-only update recording production Enrich canaries #315–#321 and Census #34",
+  "created_at": "2026-11-29T06:45:00Z",
+  "note": "Validate exact source SHA from private runner branch. Compare confirms README_SYSTEMS.md is the only changed file relative to previously validated runtime SHA ece2249039808b66268f584971c3034fe526bde2. Run compileall, full unit/SQLite suite, four disposable PostgreSQL 16 shard integration, and existing public source smoke checks. Do not connect to production Neon, trigger writers, or use private repository Actions."
 }
