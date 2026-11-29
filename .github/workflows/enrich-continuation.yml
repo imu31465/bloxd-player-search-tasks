@@ -719,6 +719,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
         shell: bash
         run: |
           set -euo pipefail
@@ -758,6 +759,41 @@ jobs:
               print("migrated=false")
               print("reason=reserved-census-window")
               raise SystemExit(0)
+
+          install = subprocess.run(
+              [
+                  sys.executable,
+                  "-m",
+                  "pip",
+                  "install",
+                  "psycopg[binary]>=3.2,<4",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+          )
+          if install.returncode:
+              raise SystemExit(install.stderr.strip() or "psycopg install failed")
+
+          parity = subprocess.run(
+              [
+                  sys.executable,
+                  ".github/scripts/verify_enrich_cursor_parity.py",
+                  "--verify",
+                  "ENRICH_PARTITION_CONFIG.json",
+                  "ENRICH_PROGRESS.json",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+              env={**os.environ, "DATABASE_URL": os.environ.get("DATABASE_URL", "")},
+          )
+          if parity.returncode:
+              raise SystemExit(
+                  parity.stderr.strip()
+                  or "read-only persisted cursor parity failed; migration refused"
+              )
+          print(parity.stdout.strip())
 
           result = subprocess.run(
               [
