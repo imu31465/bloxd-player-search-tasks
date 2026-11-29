@@ -122,14 +122,15 @@ jobs:
                   slot += timedelta(hours=1)
               upcoming.append((slot - now).total_seconds() / 60)
           minutes_to_writer = min(upcoming)
-          # Run #82 took 12m55s end-to-end including setup/retry overhead;
-          # preserve a little over two minutes before the reserved writer slot.
-          if minutes_to_writer <= 15:
-              raise SystemExit(0)
-
-          # Nothing is queued, no writer is active, and the next reserved
-          # census slot is far enough away for one bounded enrich batch.
-          print(f"0 schedule-resume running {minutes_to_writer:.1f}m-to-writer")
+          # Do not exit just because the reserved :47 writer slot is near.
+          # The downstream "Wait for a safe census/sweep writer window" step
+          # has its own 15-minute pre/post-slot guard and polls active writers
+          # until a safe interval opens. Exiting here bypassed that wait-loop
+          # and relied only on another five-minute schedule delivery.
+          print(
+              f"0 schedule-resume running {minutes_to_writer:.1f}m-to-writer; "
+              "downstream writer guard will wait for the safe window"
+          )
           PY
             if [[ ! -s /tmp/enrich-run-logs/selected-run.txt ]]; then
               echo "dispatch=false" >> "$GITHUB_OUTPUT"
