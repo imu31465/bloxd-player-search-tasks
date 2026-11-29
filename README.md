@@ -2514,7 +2514,7 @@ Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 7
 
 ## Enrichment batching + successful-fetch journal deployed — PR #17 — 2026-11-29 UTC
 
-[PR #17](https://github.com/imu31465/bloxd-player-search/pull/17) was merged into the private source `runner` branch at **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. Three documentation-only commits then advanced the branch tip to **`2c90b68500fc9458bb4046f41cfb658cf43f5f6b`**. GitHub compare confirms that all three change only `README_SYSTEMS.md`; no runtime source file changed. The last live Enrich canaries #315–#321 pin `ece2249039808b66268f584971c3034fe526bde2`; the next Enrich prepare and all five workers must pin `2c90b68500fc9458bb4046f41cfb658cf43f5f6b`. The tested runtime tree remains merged PR #17's source tree `3cdef8820bb35d57b4fda6e9cde28c9c20c06ed8`.
+[PR #17](https://github.com/imu31465/bloxd-player-search/pull/17) was merged into the private source `runner` branch at **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. Three documentation-only commits then advanced the branch tip to **`2c90b68500fc9458bb4046f41cfb658cf43f5f6b`**. GitHub compare confirms that all three change only `README_SYSTEMS.md`; no runtime source file changed. The last live Enrich canaries #315–#321 pinned `ece2249039808b66268f584971c3034fe526bde2`; exact current-tip validation Run #13 passed the doc-only runner tip `2c90b68500fc9458bb4046f41cfb658cf43f5f6b`. The next Enrich prepare and all five workers must pin `2c90b685...`. The tested runtime tree remains merged PR #17's source tree `3cdef8820bb35d57b4fda6e9cde28c9c20c06ed8`.
 
 ### What is now in the runner
 
