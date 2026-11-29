@@ -9,26 +9,23 @@ This repository contains workflow definitions only. The private application
 source and player data are not copied here.
 
 > **Historical run-log note:** dated sections below preserve what each older
-> run actually did at that time. Records mentioning the former name/redirect
-> A-gate, HEAD probes, or probe429 describe pre-2026-11-28 code and are not the
-> current fetch policy. Current enrichment uses the five full-profile cursor
-> workers with a 1,000-row inspection window, 400-fetch cap, and 0.7-second
-> pacing. The separate persistent successful-fetch `:ok` journal change in
-> source PR #16 is still open/unmerged and is **not deployed**; do not claim
-> that its 24-hour journal cooldown is active. The social sweep is manual
-> recovery. Current Discord notifications report all meaningful profile
-> fields and log HTTP delivery.
-> The latest verified operational checkpoint is at the end of this document.
+> run actually did at that time. Current enrichment uses five full-profile
+> cursor workers with a 1,000-row inspection window, 400-fetch cap, 0.7-second
+> pacing, and 25-profile DB write batches. PR #17 is merged; successful
+> `:ok` journal entries now use a 24-hour cooldown and `:err`/`:gone` use
+> 10 minutes. The social sweep is manual recovery. Older PR #16 / pre-merge
+> claims below are historical and superseded by the PR #17 rollout record.
 
 ## Latest verified operational checkpoint — 2026-11-29
 
-- Production cutover remains enabled in `CUTOVER.json`; all scheduled writers target the four distinct Neon shard projects.
-- Enrichment Run #294 ([46214864374](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46214864374)) completed successfully: cutover gate, prepare, five profile workers, and `notify-controller` all passed.
-- Each worker fetched 400 full profiles (2,000 total). Worker 3 recorded one transient HTTP 502, while all five jobs completed; all five Discord profile-change reports returned HTTP 200.
-- The live SP-token derivation could not find the expected bundle anchor, so the run used the committed fallback. Keep this warning visible.
-- The latest persisted worker cursors were approximately 828,752–841,600. The latest known census maximum is 3,509,345. The initial full-profile refresh remains incomplete; all five worker cycles must not be marked complete yet.
-- The production runner revision used in Run #294 was `1e5975e1e723607fb69667cde82e350444bd08b5`. Relative to the last merged runtime base, the change is documentation-only.
-- Source PR #16 remains open/unmerged because the source repository's required native test job repeatedly fails before runner allocation. Its persistent successful-fetch `:ok` journal persistence is not deployed.
+- Production cutover remains enabled in `CUTOVER.json`; all scheduled writers target the four distinct Neon shard projects. No paid Actions usage, billing change, or plan upgrade is part of this rollout.
+- PR #17 is merged at runtime source SHA `94f36d9f7e5202c3d8b015a94fff69a79d8850a0`. The current source `runner` branch tip is `d26a37e873b4ff225d6b94af460bae4d113332b6`; GitHub compare confirms it is one README-only commit ahead of the merged runtime tree.
+- Public-runner exact-source validation passed compileall, 59 unit/SQLite tests, and four disposable PostgreSQL 16 shards in Runs #9 and #10. Post-merge public validation #126 passed all eight jobs. Public validation #127 passed the continuation-controller repair.
+- Enrichment Run #314 / [46223836194](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46223836194) is the latest recorded enrichment batch at this checkpoint and used the old runner. Progress cursors 0–4 are 851605 / 846361 / 840757 / 844568 / 841829; all five cycles remain unwrapped/incomplete.
+- Census Run #33 / [46224684558](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46224684558) completed: added 36,499, total 3,676,255, maximum ID 3,889,312, overlap cursor 3,887,312.
+- Controller #415 exposed a pre-check that exited before its safe-writer wait. Task workflow commit `5b568d49326e34e6784c25d2bf7c33da505f9b86` fixes that path. Controller #416 / [46225668444](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225668444) passed checkout and its guard self-test and was last observed actively waiting in the safe-writer window; it owns the next single Enrich dispatch.
+- The first live canary on source runner tip `d26a37e...` is not yet verified. Inspect exact source SHA in prepare and all five workers, `--write-batch-size 25`, DB flush counts/persistence time, journal persistence, cursors, report rows/bytes and HTTP 2xx before measuring elapsed-time gains.
+- Initial full-profile refresh remains incomplete. Do not mark any cycle complete, edit controller-owned progress, query Neon, or dispatch a duplicate writer while controller #416 or any writer is active/queued.
 
 ## Workflows
 
