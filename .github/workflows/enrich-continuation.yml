@@ -121,7 +121,6 @@ jobs:
                   json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
                   encoding="utf-8",
               )
-              print(f"Recovered safe fetch-cap-only pause: {pause_reason}")
 
           if progress.get("status") != "running":
               raise SystemExit(0)
