@@ -1,7 +1,7 @@
 {
-  "source_sha": "6b95d1e616e21465f8fea21917e6af9e58128009",
+  "source_sha": "614c66bdb5ae5d93ff583dfb2462605b389b314f",
   "pull_request": 17,
-  "purpose": "Validate the final PR17 head including batched snapshot writes on SQLite and PostgreSQL",
-  "created_at": "2026-11-29T03:17:00Z",
-  "note": "Exact-head validation after adding the new batched writer to the disposable PostgreSQL four-shard integration. Run compileall, full unittest/SQLite suite, and PostgreSQL 16 four-shard smoke test. Never connect to production Neon."
+  "purpose": "Validate final PR17 head after fixing batched SQLite integration fixture totals",
+  "created_at": "2026-11-29T03:18:30Z",
+  "note": "Exact-head candidate validation after batch-writer regression assertions were corrected. Compile, full unit/SQLite suite and PostgreSQL four-shard smoke test required. Disposable DBs only."
 }
