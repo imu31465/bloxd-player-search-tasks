@@ -1,7 +1,7 @@
 {
-  "source_sha": "ca226e0528bea691b0c8885f91fc29ef8c76d666",
-  "pull_request": 17,
-  "purpose": "Validate exact latest private runner HEAD after stabilizing README operational wording",
-  "created_at": "2026-11-29T06:54:00Z",
-  "note": "The only change since previously validated exact SHA 64410172231143052397638cb42834fe617c5cb2 is README_SYSTEMS.md (documentation only); runtime behavior remains merged PR #17. Run compileall, full unit/SQLite suite, and four disposable PostgreSQL16 shard integration, using only public task-repository runners. Never invoke private source Actions, use paid runners, or connect to production Neon."
+  "source_sha": "4338d7d27732c7deb3979f9293fdff8f52d75ca8",
+  "pull_request": null,
+  "purpose": "Validate the versioned enrichment cursor namespace prototype on an isolated private-source branch before any production use.",
+  "created_at": "2026-11-29T11:00:00Z",
+  "note": "Source branch: perf/versioned-enrich-cursor-namespace. Changes are limited to tools/enrich_profiles.py cursor namespace and explicit initial cursor arguments plus unit tests. This is a prototype only; do not deploy it to runner or production. Run compileall, full unit/SQLite suite, and four disposable PostgreSQL16 shard integration on public task-repository runners only. Never invoke private source Actions, use paid runners, or connect to production Neon."
 }
