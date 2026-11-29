@@ -10,10 +10,20 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+_NAMESPACE_RE = re.compile(r"^[A-Za-z0-9_]{1,80}$")
+
+
+def _namespace(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not _NAMESPACE_RE.fullmatch(value):
+        raise ValueError(f"{name} must be 1-80 ASCII letters, digits, or underscores")
+    return value
 
 
 def _positive_int(value: Any, name: str) -> int:
@@ -32,13 +42,11 @@ def migrate_progress(progress: dict[str, Any], config: dict[str, Any]) -> bool:
     """Refine worker_cycles and completed_shards; return True when changed."""
     target_count = _positive_int(config.get("worker_count"), "worker_count")
     source_count = _positive_int(config.get("migration_from_count"), "migration_from_count")
-    target_namespace = config.get("cursor_namespace")
-    source_namespace = config.get("migration_from_namespace")
-
-    if not isinstance(target_namespace, str) or not target_namespace:
-        raise ValueError("cursor_namespace must be a non-empty string")
-    if not isinstance(source_namespace, str) or not source_namespace:
-        raise ValueError("migration_from_namespace must be a non-empty string")
+    target_namespace = _namespace(config.get("cursor_namespace"), "cursor_namespace")
+    source_namespace = _namespace(
+        config.get("migration_from_namespace"),
+        "migration_from_namespace",
+    )
     if target_namespace == source_namespace:
         raise ValueError("cursor migration requires a new namespace")
     if target_count <= source_count or target_count % source_count:
@@ -63,26 +71,34 @@ def migrate_progress(progress: dict[str, Any], config: dict[str, Any]) -> bool:
     old_cycles = progress.get("worker_cycles")
     if not isinstance(old_cycles, dict):
         raise ValueError("worker_cycles must be an object")
+    expected_cycle_keys = {str(index) for index in range(source_count)}
+    if set(old_cycles) != expected_cycle_keys:
+        raise ValueError("worker_cycles keys do not exactly match the source worker count")
     for source_index in range(source_count):
         cycle = old_cycles.get(str(source_index))
         if not isinstance(cycle, dict):
             raise ValueError(f"source worker cycle {source_index} is missing")
-        if not isinstance(cycle.get("start_cursor"), int) or cycle["start_cursor"] < 1:
+        start_cursor = cycle.get("start_cursor")
+        if isinstance(start_cursor, bool) or not isinstance(start_cursor, int) or start_cursor < 1:
             raise ValueError(f"source worker cycle {source_index} has an invalid start_cursor")
         if not isinstance(cycle.get("wrapped"), bool) or not isinstance(cycle.get("completed"), bool):
             raise ValueError(f"source worker cycle {source_index} has invalid completion flags")
 
     old_completed = progress.get("completed_shards", [])
     if not isinstance(old_completed, list) or any(
-        not isinstance(index, int) or index < 0 or index >= source_count
+        isinstance(index, bool)
+        or not isinstance(index, int)
+        or index < 0
+        or index >= source_count
         for index in old_completed
-    ):
+    ) or len(set(old_completed)) != len(old_completed):
         raise ValueError("completed_shards does not match the source worker count")
-    completed_source = set(old_completed)
-    completed_source.update(
+    completed_source = {
         index for index in range(source_count)
         if old_cycles[str(index)].get("completed") is True
-    )
+    }
+    if set(old_completed) != completed_source:
+        raise ValueError("completed_shards and worker_cycles completion flags are inconsistent")
 
     new_cycles: dict[str, dict[str, Any]] = {}
     new_completed: list[int] = []
@@ -172,6 +188,64 @@ def self_test() -> None:
         pass
     else:
         raise AssertionError("missing source cycles must fail closed")
+    invalid_states = []
+    extra_cycle = copy.deepcopy({
+        "status": "running",
+        "worker_cycles": {
+            str(index): {"start_cursor": 242336, "wrapped": False, "completed": False}
+            for index in range(5)
+        },
+        "completed_shards": [],
+    })
+    extra_cycle["worker_cycles"]["5"] = {
+        "start_cursor": 242336,
+        "wrapped": False,
+        "completed": False,
+    }
+    invalid_states.append(extra_cycle)
+
+    mismatch = copy.deepcopy(base)
+    mismatch["completed_shards"] = []
+    invalid_states.append(mismatch)
+
+    invalid_cursor = copy.deepcopy({
+        "status": "running",
+        "worker_cycles": {
+            str(index): {
+                "start_cursor": True if index == 0 else 242336,
+                "wrapped": False,
+                "completed": False,
+            }
+            for index in range(5)
+        },
+        "completed_shards": [],
+    })
+    invalid_states.append(invalid_cursor)
+
+    for sample in invalid_states:
+        try:
+            migrate_progress(sample, config)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("inconsistent or invalid source progress must fail closed")
+
+    for bad_namespace in ("has space", "bad-name", "a" * 81):
+        bad_config = {**config, "cursor_namespace": bad_namespace}
+        sample = {
+            "status": "running",
+            "worker_cycles": {
+                str(index): {"start_cursor": 242336, "wrapped": False, "completed": False}
+                for index in range(5)
+            },
+            "completed_shards": [],
+        }
+        try:
+            migrate_progress(sample, bad_config)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unsafe cursor namespace must fail closed")
 
 
 def main() -> int:
