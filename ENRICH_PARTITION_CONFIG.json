@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "mode": "prototype",
-  "source_sha": "8b96bfeade027aea87b5ae76945f129af117e714",
+  "source_sha": "bd0deeffd9efd21c2199a9d04c3e6a2b3b48f8e1",
   "worker_count": 10,
   "max_parallel": 10,
   "cursor_namespace": "census_enrich_cursor_v2",
