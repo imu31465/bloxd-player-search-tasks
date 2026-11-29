@@ -102,7 +102,7 @@ jobs:
           assert "--cursor-migrate-from-namespace" in enrich
           assert "--cursor-namespace" in enrich
           assert "worker_count = int(progress.get(\"worker_count\", 5))" in controller
-          assert "set(workers) != set(range(worker_count))" in controller
+          assert "set(workers) != expected_workers" in controller
           assert "expected_workers = set(range(worker_count)) - completed" in controller
           assert "shard in expected_workers" in controller
           assert "for shard in sorted(expected_workers)" in controller
