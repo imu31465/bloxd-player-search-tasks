@@ -24,7 +24,7 @@ source and player data are not copied here.
 - Enrich Runs **#315–#321** were seven successful live canaries on source SHA `ece2249039808b66268f584971c3034fe526bde2`. Prepare and all five workers pinned that SHA, used `--write-batch-size 25`, persisted attempt journals and delivered all Discord reports with HTTP200. Mean duration was **355.3s** vs Run #314 baseline **488.4s** (about **27.3% faster**); full-load Runs #315–#320 averaged **358.3s** (about **26.6% faster**). API pacing remains five workers / sleep0.7 / cap400.
 - Run #321 / [46233481968](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46233481968) stored 1,894 successful profiles/snapshots, one gone, zero errors, 706 successful-cooldown skips and pending2,399 at designed fetch caps. Cursor ends0–4: **865076 / 860361 / 854772 / 858573 / 855834**. Run #319 worker0's transient error was held at its cursor in #320 and successfully recovered in #321.
 - Census #34 / [46231743535](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46231743535) completed with added33,147, total3,709,402, max ID**3,927,312**, overlap cursor3,925,312.
-- Controller #424 / [46234006832](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46234006832) completed successfully at 07:02:14Z after the existing shared-writer guard and dispatched Enrich #322 / [46236136267](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236136267) at 07:02:11Z. Enrich #322 passed cutover and prepare; prepare pinned exact validated source SHA `ca226e0528bea691b0c8885f91fc29ef8c76d666`. At the 07:03 UTC poll, all five workers had entered Drip refresh and all five live-SP token-resolution steps had passed. It is the only active writer; do not dispatch another run or edit controller-owned progress.
+- Enrich #322 / [46236136267](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236136267) completed successfully on validated source SHA `ca226e0528bea691b0c8885f91fc29ef8c76d666`: 2,000 successful fetches and snapshots, gone1, errors0, pending2,999, journal2,001 outcomes, 80 DB batches / 77.6s cumulative persistence, report2,000 rows / 342,703 attachment bytes, and five Discord HTTP200 deliveries. Worker cursor ends0–4: **867130 / 862361 / 856772 / 860578 / 857834**; average worker duration365.4s (~25.2% faster than Run #314 baseline488.4s). Controller #425 / [46236689466](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236689466) committed progress through Run #322 and queued Enrich #323 / [46236738207](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236738207); this is the sole next writer. Do not dispatch another run or edit controller-owned progress.
 - The pre-check defect discovered by controller #415 was fixed in task workflow commit `5b568d49326e34e6784c25d2bf7c33da505f9b86`; the controller now waits in the actual shared-writer guard instead of exiting early.
 - The full initial refresh remains incomplete. Each worker must pass max ID3,927,312, wrap below boundary242,336, then return through that boundary with zero unresolved errors/pending. Do not edit controller-owned progress or query Neon while a controller/writer is active; final four-shard reconciliation and cursor parity are still required.
 
@@ -2558,6 +2558,24 @@ Runs #315–#321 all completed successfully after merged PR #17. Prepare and all
 - Recovery chain: Run #319 worker0 recorded one error; Run #320 retained cursor **860080** with **294 pending** after retry/cooldown handling; Run #321 retried that retained work successfully, advanced **860080→865076**, and cleared worker0 pending to **0**. Do not manually move cursors.
 - Run #321 fetched/updated **1,894** profiles and snapshots, recorded one gone and zero errors, skipped **706** recently-successful profiles via the 24-hour journal, and retained **2,399** pending candidates at the fetch cap across workers1–4. All five webhooks were HTTP200; report attachments totalled **328,095 bytes**.
 - Run #321 controller progress: `last_run_id=46233481968`, `total_runs_observed=306`, worker cursor ends **865076 / 860361 / 854772 / 858573 / 855834** (workers0–4). All five cycles remain `wrapped=false` / `completed=false`.
+ 
+### Verified Enrich Run #322 — 2026-11-29 07:02–07:09 UTC
+
+[Run #322 / 46236136267](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236136267) completed successfully: cutover gate, prepare, all five workers and `notify-controller` succeeded. Prepare and every worker pinned exact source SHA `ca226e0528bea691b0c8885f91fc29ef8c76d666`; all workers used `--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25`, and all five SP token-resolution steps passed.
+
+| Worker | Fetch / snapshots | Gone | Error | Pending | Cursor end | Elapsed | DB flushes / persistence |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 400 / 400 | 0 | 0 | 600 | 867130 | 372s | 16 / 12.3s |
+| 1 | 400 / 400 | 0 | 0 | 600 | 862361 | 364s | 16 / 20.8s |
+| 2 | 400 / 400 | 0 | 0 | 600 | 856772 | 367s | 16 / 20.2s |
+| 3 | 400 / 400 | 1 | 0 | 599 | 860578 | 356s | 16 / 14.5s |
+| 4 | 400 / 400 | 0 | 0 | 600 | 857834 | 368s | 16 / 9.8s |
+
+Totals: **2,000 successful fetches**, **2,000 changed profiles / snapshots**, **1 gone**, **0 errors**, **0 skips**, **2,999 pending** (the intentional per-worker fetch cap). Attempt journal outcomes **2,001** (the extra outcome is the one gone profile); profile-data writes used **80 DB flushes**, with **77.6s total DB persistence**. Five report attachments contained **2,000 rows / 342,703 bytes**; all five Discord webhook deliveries returned **HTTP 200**.
+
+The mean worker duration was **365.4s**, about **25.2% faster** than the old Run #314 mean of488.4s. This run independently confirms the current runner tip, batching, journal writes, profile/snapshot updates and report delivery. All five worker cycles remain `wrapped=false` / `completed=false`.
+
+Controller #425 / [46236689466](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236689466) completed successfully, committed `ENRICH_PROGRESS.json` through Run #322 (`last_run_id=46236136267`, `total_runs_observed=307`), and queued the next bounded Enrich Run #323 / [46236738207](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46236738207). Do not manually dispatch another writer.
 
 ### Continuation controller and next safe window
 
