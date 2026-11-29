@@ -70,8 +70,6 @@ jobs:
           import json
           import os
           import re
-          import subprocess
-          import sys
           import urllib.request
           from datetime import datetime, timezone
           from pathlib import Path
@@ -137,28 +135,6 @@ jobs:
           ]
           if active:
               raise SystemExit(0)
-
-          # Refine controller state only after old writers and completed runs drain.
-          # This never edits database cursors; workers inherit old cursor values
-          # from the source namespace on their first run in the new namespace.
-          migration = subprocess.run(
-              [
-                  sys.executable,
-                  ".github/scripts/enrich_partition_transition.py",
-                  "--migrate",
-                  "ENRICH_PARTITION_CONFIG.json",
-                  "ENRICH_PROGRESS.json",
-              ],
-              check=False,
-              capture_output=True,
-              text=True,
-          )
-          if migration.returncode != 0:
-              raise SystemExit(
-                  migration.stderr.strip()
-                  or "partition progress migration failed closed"
-              )
-          print(migration.stdout.strip())
 
           from datetime import datetime, timezone
           now = datetime.now(timezone.utc)
@@ -731,8 +707,99 @@ jobs:
             echo "dispatched=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Dispatch the next bounded pass
+      - name: Migrate partition progress after all legacy writers drain
+        id: partition-migration
         if: ${{ steps.plan.outputs.dispatch == 'true' && steps.writer-guard.outputs.safe == 'true' && steps.catch-up.outputs.pending != 'true' && steps.census-recovery.outputs.dispatched != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            --connect-timeout 10 --max-time 30 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPOSITORY}/actions/runs?per_page=100" \
+            -o /tmp/partition-active-runs.json
+          python3 - <<'PY' > /tmp/partition-migration-result.txt
+          import json
+          import subprocess
+          import sys
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/partition-active-runs.json").read_text(encoding="utf-8"))
+          writer_ids = {426133178, 426133230, 426133266}
+          active = [
+              run for run in data.get("workflow_runs", [])
+              if int(run.get("workflow_id", 0)) in writer_ids
+              and run.get("status") in {"queued", "in_progress", "waiting", "requested"}
+          ]
+          now = datetime.now(timezone.utc)
+          next_slot = now.replace(minute=47, second=0, microsecond=0)
+          if next_slot <= now:
+              next_slot += timedelta(hours=1)
+          previous_slot = next_slot - timedelta(hours=1)
+          minutes_to_slot = (next_slot - now).total_seconds() / 60
+          minutes_since_slot = (now - previous_slot).total_seconds() / 60
+
+          if active:
+              print("migrated=false")
+              print("reason=writer-active-or-queued")
+              raise SystemExit(0)
+          if minutes_since_slot <= 15 or minutes_to_slot <= 15:
+              print("migrated=false")
+              print("reason=reserved-census-window")
+              raise SystemExit(0)
+
+          result = subprocess.run(
+              [
+                  sys.executable,
+                  ".github/scripts/enrich_partition_transition.py",
+                  "--migrate",
+                  "ENRICH_PARTITION_CONFIG.json",
+                  "ENRICH_PROGRESS.json",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+          )
+          if result.returncode:
+              raise SystemExit(result.stderr.strip() or "partition migration failed closed")
+          print(result.stdout.strip())
+          print("migrated=true")
+          PY
+          cat /tmp/partition-migration-result.txt >> "$GITHUB_OUTPUT"
+          migrated="$(grep '^migrated=' /tmp/partition-migration-result.txt | tail -n1 | cut -d= -f2)"
+          if [[ "$migrated" != "true" ]]; then
+            echo "Partition migration deferred; no new writer will be dispatched."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ENRICH_PROGRESS.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Migrate enrichment progress to ten workers"
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              git fetch origin "${GITHUB_REF_NAME}"
+              git rebase "origin/${GITHUB_REF_NAME}"
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                pushed=true
+                break
+              fi
+              echo "migration progress push raced (attempt ${attempt}/5); retrying"
+              sleep "${attempt}"
+            done
+            if [[ "$pushed" != true ]]; then
+              echo "::error::Could not publish partition migration progress after five attempts."
+              exit 1
+            fi
+          fi
+
+      - name: Dispatch the next bounded pass
+        if: ${{ steps.plan.outputs.dispatch == 'true' && steps.writer-guard.outputs.safe == 'true' && steps.catch-up.outputs.pending != 'true' && steps.census-recovery.outputs.dispatched != 'true' && steps.partition-migration.outputs.migrated == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
