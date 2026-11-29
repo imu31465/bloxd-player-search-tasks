@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
 
       - name: Test overdue census recovery guard
         run: python3 .github/scripts/census_recovery_guard.py --self-test
