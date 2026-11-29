@@ -107,6 +107,13 @@ jobs:
           assert "shard={shard}/{worker_count}" in controller
           assert "len(completed) == worker_count" in controller
           assert "enrich_partition_transition.py" in controller
+          assert "Migrate partition progress after all legacy writers drain" in controller
+          assert "steps.catch-up.outputs.pending != 'true'" in controller
+          assert "steps.census-recovery.outputs.dispatched != 'true'" in controller
+          assert "steps.partition-migration.outputs.migrated == 'true'" in controller
+          assert '    if: false' in controller
+          assert "writer_authorized=false" in enrich
+          assert enrich.count("writer_authorized == 'true'") == 3
           assert "range(5)" not in controller
           assert "[0-4]" not in controller
           print("Ten-worker matrix, cursor migration, and dynamic controller parser are wired consistently.")
