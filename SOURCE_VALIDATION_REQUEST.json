@@ -1,7 +1,7 @@
 {
-  "source_sha": "614c66bdb5ae5d93ff583dfb2462605b389b314f",
+  "source_sha": "a34a011464233785f138b9a8e0347d4f635c9748",
   "pull_request": 17,
-  "purpose": "Validate final PR17 head after fixing batched SQLite integration fixture totals",
-  "created_at": "2026-11-29T03:18:30Z",
-  "note": "Exact-head candidate validation after batch-writer regression assertions were corrected. Compile, full unit/SQLite suite and PostgreSQL four-shard smoke test required. Disposable DBs only."
+  "purpose": "Validate combined PR17: batched shard profile/snapshot writes plus successful-fetch journal cooldown and fail-closed cursor/journal persistence",
+  "created_at": "2026-11-29T04:28:00Z",
+  "note": "Validate exact combined PR17 head. Run compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shards. Verify successful :ok, :err and :gone journal outcomes remain on shard01 and that batched profile + snapshot writes are atomic per shard. Never connect to production Neon."
 }
