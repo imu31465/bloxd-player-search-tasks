@@ -11,11 +11,24 @@ source and player data are not copied here.
 > **Historical run-log note:** dated sections below preserve what each older
 > run actually did at that time. Records mentioning the former name/redirect
 > A-gate, HEAD probes, or probe429 describe pre-2026-11-28 code and are not the
-> current fetch policy. Current enrichment uses only the shared successful-
-> fetch journal cooldown (24 hours); it fetches the full profile irrespective
-> of name/cosmetics. The social sweep is manual recovery. Current Discord
-> notifications report all meaningful profile fields and log HTTP delivery.
+> current fetch policy. Current enrichment uses the five full-profile cursor
+> workers with a 1,000-row inspection window, 400-fetch cap, and 0.7-second
+> pacing. The separate persistent successful-fetch `:ok` journal change in
+> source PR #16 is still open/unmerged and is **not deployed**; do not claim
+> that its 24-hour journal cooldown is active. The social sweep is manual
+> recovery. Current Discord notifications report all meaningful profile
+> fields and log HTTP delivery.
 > The latest verified operational checkpoint is at the end of this document.
+
+## Latest verified operational checkpoint — 2026-11-29
+
+- Production cutover remains enabled in `CUTOVER.json`; all scheduled writers target the four distinct Neon shard projects.
+- Enrichment Run #294 ([46214864374](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46214864374)) completed successfully: cutover gate, prepare, five profile workers, and `notify-controller` all passed.
+- Each worker fetched 400 full profiles (2,000 total). Worker 3 recorded one transient HTTP 502, while all five jobs completed; all five Discord profile-change reports returned HTTP 200.
+- The live SP-token derivation could not find the expected bundle anchor, so the run used the committed fallback. Keep this warning visible.
+- The latest persisted worker cursors were approximately 828,752–841,600. The latest known census maximum is 3,509,345. The initial full-profile refresh remains incomplete; all five worker cycles must not be marked complete yet.
+- The production runner revision used in Run #294 was `1e5975e1e723607fb69667cde82e350444bd08b5`. Relative to the last merged runtime base, the change is documentation-only.
+- Source PR #16 remains open/unmerged because the source repository's required native test job repeatedly fails before runner allocation. Its persistent successful-fetch `:ok` journal persistence is not deployed.
 
 ## Workflows
 
