@@ -25,7 +25,8 @@ permissions:
 
 jobs:
   continue:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.workflow_id == 426133266 || github.event.workflow_run.workflow_id == 426133178 || github.event.workflow_run.workflow_id == 426133230 }}
+    # Prototype-only controller: keep all runtime dispatch paths disabled.
+    if: false
     runs-on: ubuntu-latest
     # Recent measured writer durations: sweep #18 35m52s, census #19 17m05s.
     # Allow a delayed writer chain to finish without abandoning this controller.
