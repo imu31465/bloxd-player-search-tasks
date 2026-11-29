@@ -128,6 +128,11 @@ def migrate_progress(progress: dict[str, Any], config: dict[str, Any]) -> bool:
     if set(old_completed) != completed_source:
         raise ValueError("completed_shards and worker_cycles completion flags are inconsistent")
 
+    old_latest_workers = progress.get("latest_workers")
+    expected_latest_keys = {str(index) for index in range(source_count)}
+    if not isinstance(old_latest_workers, dict) or set(old_latest_workers) != expected_latest_keys:
+        raise ValueError("latest_workers must contain exactly the source partition set")
+
     new_cycles: dict[str, dict[str, Any]] = {}
     new_completed: list[int] = []
     mapping: list[int] = []
@@ -144,6 +149,8 @@ def migrate_progress(progress: dict[str, Any], config: dict[str, Any]) -> bool:
     progress["cursor_namespace"] = target_namespace
     progress["worker_cycles"] = new_cycles
     progress["completed_shards"] = sorted(new_completed)
+    progress["previous_latest_workers"] = copy.deepcopy(old_latest_workers)
+    progress["latest_workers"] = {}
     progress["partition_migration"] = {
         "from_worker_count": source_count,
         "to_worker_count": target_count,
@@ -170,6 +177,17 @@ def self_test() -> None:
         },
         "completed_shards": [4],
         "last_run_id": 12345,
+        "latest_workers": {
+            str(index): {
+                "cursor_start": 870000 + index,
+                "cursor_end": 870100 + index,
+                "summary": (
+                    f"cursor {870000 + index}->{870100 + index} "
+                    f"[mode=cursor shard={index}/5]"
+                ),
+            }
+            for index in range(5)
+        },
     }
     config = {
         "worker_count": 10,
@@ -185,6 +203,8 @@ def self_test() -> None:
     assert base["worker_cycles"]["0"] == base["worker_cycles"]["5"]
     assert base["worker_cycles"]["4"] == base["worker_cycles"]["9"]
     assert base["worker_cycles"]["2"]["wrapped"] is True
+    assert base["latest_workers"] == {}
+    assert set(base["previous_latest_workers"]) == {"0", "1", "2", "3", "4"}
     assert migrate_progress(base, config) is False
     corrupt_target = copy.deepcopy(base)
     corrupt_target["worker_cycles"].pop("9")
