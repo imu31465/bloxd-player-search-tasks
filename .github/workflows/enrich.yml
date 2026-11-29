@@ -186,11 +186,10 @@ jobs:
           # Five independent modulo partitions use isolated cursor keys and
           # runner IPs. Every row without a successful fetch in the last 24h
           # is eligible for a full-profile refresh, independent of its name.
-          # Keep the 1,000-row inspection window, 400-fetch cap and 0.7-second
+          # Keep the 1,000-row inspection window, conservative 400-fetch cap and 0.7-second
           # pacing; cooldown and cursor logic retain work safely.
           # Source revision is resolved from runner for this batch; PR #11 removed the old redirect/name gate.
-          # Trial cap 450 with unchanged per-request pacing and five-worker concurrency.
-          ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 450 --write-batch-size 25 \
+          ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 \
                 --shard "${{ matrix.shard }}/5")
           if [ -n "$FORCE_IDS_INPUT" ]; then
             if [[ ! "$FORCE_IDS_INPUT" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
