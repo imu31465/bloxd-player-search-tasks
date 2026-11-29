@@ -38,6 +38,9 @@ jobs:
       - name: Test overdue census recovery guard
         run: python3 .github/scripts/census_recovery_guard.py --self-test
 
+      - name: Test partition migration guard
+        run: python3 .github/scripts/enrich_partition_transition.py --self-test
+
       - name: Download exact gate and worker logs by job ID
         id: plan
         env:
@@ -67,6 +70,8 @@ jobs:
           import json
           import os
           import re
+          import subprocess
+          import sys
           import urllib.request
           from datetime import datetime, timezone
           from pathlib import Path
@@ -132,6 +137,28 @@ jobs:
           ]
           if active:
               raise SystemExit(0)
+
+          # Refine controller state only after old writers and completed runs drain.
+          # This never edits database cursors; workers inherit old cursor values
+          # from the source namespace on their first run in the new namespace.
+          migration = subprocess.run(
+              [
+                  sys.executable,
+                  ".github/scripts/enrich_partition_transition.py",
+                  "--migrate",
+                  "ENRICH_PARTITION_CONFIG.json",
+                  "ENRICH_PROGRESS.json",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+          )
+          if migration.returncode != 0:
+              raise SystemExit(
+                  migration.stderr.strip()
+                  or "partition progress migration failed closed"
+              )
+          print(migration.stdout.strip())
 
           from datetime import datetime, timezone
           now = datetime.now(timezone.utc)
@@ -230,17 +257,23 @@ jobs:
           import re
           from pathlib import Path
           data = json.loads(Path("/tmp/enrich-run-logs/jobs.json").read_text(encoding="utf-8"))
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          worker_count = int(progress.get("worker_count", 5))
           jobs = data.get("jobs", [])
           gates = [job for job in jobs if job.get("name") == "cutover-gate"]
           workers = {}
           for job in jobs:
-              match = re.fullmatch(r"drip \(([0-4])\)", job.get("name", ""))
+              match = re.fullmatch(r"drip \\((\\d+)\\)", job.get("name", ""))
               if match:
-                  workers[int(match.group(1))] = job["id"]
-          if len(gates) != 1 or set(workers) != set(range(5)):
-              raise SystemExit("workflow run is missing the expected gate or five worker jobs")
+                  shard = int(match.group(1))
+                  if shard < worker_count:
+                      workers[shard] = job["id"]
+          if len(gates) != 1 or set(workers) != set(range(worker_count)):
+              raise SystemExit(
+                  f"workflow run is missing the expected gate or {worker_count} worker jobs"
+              )
           print("gate.txt " + str(gates[0]["id"]))
-          for shard in range(5):
+          for shard in range(worker_count):
               print(f"drip-{shard}.txt {workers[shard]}")
           PY
 
@@ -294,6 +327,7 @@ jobs:
           root = Path("/tmp/enrich-run-logs")
           progress_path = Path("ENRICH_PROGRESS.json")
           progress = json.loads(progress_path.read_text(encoding="utf-8"))
+          worker_count = int(progress.get("worker_count", 5))
           run_id = int(os.environ["RUN_ID"])
           run_event = os.environ["RUN_EVENT"]
 
@@ -326,7 +360,7 @@ jobs:
               raise SystemExit(0)
 
           completed = set(progress.get("completed_shards", []))
-          active = sorted(set(range(5)) - completed)
+          active = sorted(set(range(worker_count)) - completed)
           worker_state = {}
           pause_reason = None
 
@@ -339,7 +373,7 @@ jobs:
               summaries = [
                   line for line in content.splitlines()
                   if "bloxd enrich:" in line
-                  and f"[mode=cursor shard={shard}/5]" in line
+                  and f"[mode=cursor shard={shard}/{worker_count}]" in line
               ]
               if len(summaries) != 1:
                   pause_reason = f"missing-or-ambiguous-summary-{shard}"
@@ -377,7 +411,7 @@ jobs:
               }
 
               # Keep retry state per worker. A single transient profile-fetch
-              # failure must not strand the other four workers or stop the
+              # failure must not strand the other workers or stop the
               # full pass: cursor_end is the earliest unresolved ID and the
               # next bounded run resumes there. Stop only when the same
               # unresolved cursor fails repeatedly.
@@ -479,7 +513,7 @@ jobs:
               progress["status"] = "paused"
               progress["last_pause_reason"] = pause_reason
               dispatch = False
-          elif len(completed) == 5:
+          elif len(completed) == worker_count:
               # Worker summaries alone cannot satisfy final acceptance. This
               # controller has no all-shard Neon reconciliation, persisted-
               # cursor parity check, or timestamp/snapshot proof for every
