@@ -1,0 +1,113 @@
+name: Enrich 10-worker prototype validation
+
+on:
+  push:
+    branches:
+      - prototype/enrich-10-worker-cursor-transition
+
+permissions:
+  contents: read
+
+jobs:
+  validate-prototype:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install YAML parser
+        run: pip install pyyaml
+      - name: Validate partition configuration and progress migration
+        run: |
+          set -euo pipefail
+          python .github/scripts/enrich_partition_transition.py --self-test
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path("ENRICH_PARTITION_CONFIG.json").read_text(encoding="utf-8"))
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          request = json.loads(Path("SOURCE_VALIDATION_REQUEST.json").read_text(encoding="utf-8"))
+
+          assert config["mode"] == "prototype"
+          assert config["worker_count"] == 10
+          assert config["max_parallel"] == 10
+          assert config["migration_from_count"] == 5
+          assert config["worker_count"] % config["migration_from_count"] == 0
+          assert config["cursor_namespace"] != config["migration_from_namespace"]
+          assert config["fetch_cap"] == 400
+          assert config["sleep_seconds"] == 0.7
+          assert config["write_batch_size"] == 25
+          assert config["source_sha"] == request["source_sha"]
+          assert config["source_sha"] == "8b96bfeade027aea87b5ae76945f129af117e714"
+          assert progress.get("worker_count", 5) == 5
+          assert set(progress["worker_cycles"]) == {"0", "1", "2", "3", "4"}
+          assert progress.get("last_run_id") is not None
+          print("Prototype config, exact source request, and legacy progress state are consistent.")
+          PY
+      - name: Parse workflow YAML and compile all embedded Python
+        run: |
+          python - <<'PY'
+          import re
+          import textwrap
+          from pathlib import Path
+          import yaml
+
+          workflow_paths = [
+              Path(".github/workflows/enrich.yml"),
+              Path(".github/workflows/enrich-continuation.yml"),
+          ]
+          heredoc_count = 0
+          for path in workflow_paths:
+              data = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+              assert isinstance(data, dict), path
+              jobs = data.get("jobs", {})
+              assert isinstance(jobs, dict), path
+              for job_name, job in jobs.items():
+                  for step_index, step in enumerate(job.get("steps", [])):
+                      run = step.get("run")
+                      if not isinstance(run, str):
+                          continue
+                      lines = run.splitlines()
+                      index = 0
+                      while index < len(lines):
+                          if re.match(r"^\s*python3\s+-\s+<<'PY'", lines[index]):
+                              body = []
+                              index += 1
+                              while index < len(lines) and lines[index].strip() != "PY":
+                                  body.append(lines[index])
+                                  index += 1
+                              if index >= len(lines):
+                                  raise AssertionError(f"unterminated Python heredoc: {path}:{job_name}:{step_index}")
+                              source = textwrap.dedent("\n".join(body))
+                              compile(source, f"{path}:{job_name}:{step_index}", "exec")
+                              heredoc_count += 1
+                          index += 1
+          assert heredoc_count >= 8, f"expected embedded Python checks; found {heredoc_count}"
+          print(f"Parsed {len(workflow_paths)} workflow files and compiled {heredoc_count} embedded Python blocks.")
+          PY
+      - name: Assert ten-way transition wiring
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          enrich = Path(".github/workflows/enrich.yml").read_text(encoding="utf-8")
+          controller = Path(".github/workflows/enrich-continuation.yml").read_text(encoding="utf-8")
+          assert "fromJSON(needs.cutover-gate.outputs.shards)" in enrich
+          assert "--cursor-migrate-from-count" in enrich
+          assert "--cursor-migrate-from-namespace" in enrich
+          assert "--cursor-namespace" in enrich
+          assert "worker_count = int(progress.get(\"worker_count\", 5))" in controller
+          assert "set(workers) != set(range(worker_count))" in controller
+          assert "set(range(worker_count)) - completed" in controller
+          assert "shard={shard}/{worker_count}" in controller
+          assert "len(completed) == worker_count" in controller
+          assert "enrich_partition_transition.py" in controller
+          assert "range(5)" not in controller
+          assert "[0-4]" not in controller
+          print("Ten-worker matrix, cursor migration, and dynamic controller parser are wired consistently.")
+          PY
