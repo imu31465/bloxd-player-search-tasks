@@ -1,7 +1,7 @@
 {
-  "source_sha": "7770e3040e3ded612e0268f32384b870ff58f8a5",
+  "source_sha": "9ce20914d1709ebbc0f4f3a3fc9470a942d71b2d",
   "pull_request": null,
-  "purpose": "Validate the final versioned cursor prototype, including modulo-5/6/8 coverage tests, on an isolated private-source branch before any production use.",
-  "created_at": "2026-11-29T11:09:00Z",
-  "note": "Source branch: perf/versioned-enrich-cursor-namespace. This adds a versioned cursor namespace, explicit initial cursor resolution for missing keys, unit tests for existing-key precedence and legacy fallback, and an integration test proving each test player ID is assigned exactly once across 5/6/8 modulo partitions. Prototype only; do not deploy to runner or production. Run compileall, full unit/SQLite suite and four disposable PostgreSQL16 shard integration on public task-repository runners only. Never invoke private source Actions, use paid runners, or connect to production Neon."
+  "purpose": "Validate the final versioned cursor prototype and isolated 5/6/8 modulo partition coverage on an isolated private-source branch before any production use.",
+  "created_at": "2026-11-29T11:10:00Z",
+  "note": "Source branch: perf/versioned-enrich-cursor-namespace. Adds versioned cursor namespaces, explicit initial cursor resolution for missing keys, tests for cursor precedence/fallback, and a temporary-DB integration test proving every fixture player ID is assigned exactly once under modulo-5/6/8 partitions. Prototype only; do not deploy to runner or production. Run compileall, full unit/SQLite suite and four disposable PostgreSQL16 shard integration on public task-repository runners only. Never invoke private source Actions, use paid runners, or connect to production Neon."
 }
