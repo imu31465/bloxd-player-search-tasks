@@ -295,10 +295,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5; do
-            if gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-continuation.yml/dispatches" -f ref=main >/dev/null; then
+            if gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-continuation.yml/dispatches" -f ref="${REF}" >/dev/null; then
               echo "Continuation controller dispatch accepted."
               exit 0
             fi
