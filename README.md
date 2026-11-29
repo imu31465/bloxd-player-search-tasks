@@ -2292,7 +2292,7 @@ Controller #360 / [46135867958](https://github.com/imu31465/bloxd-player-search-
 
 Historical state at the 2026-11-28 checkpoint: PR #16 / [Persist successful full-profile fetch journal outcomes](https://github.com/imu31465/bloxd-player-search/pull/16) was open at exact head `e7a41bcb9d8bc1d3a1f851614522b57a2ddf2c0d`. Exact-head public validation Run #4 / [46132590203](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46132590203) passed compileall, 59 unit/SQLite tests and disposable four-shard PostgreSQL integration. Native source runner allocation failed before tests on Run [46132581787](https://github.com/imu31465/bloxd-player-search/actions/runs/46132581787); no assertion ran. This candidate was superseded by the combined PR #17, merged on 2026-11-29 after successful exact-head public validation. PR #16 was closed (not merged); no check bypass was used.
 
-Important live-code limitation: PR #16 is not merged, so current production runner `5ecd484fd0ae1524992dead43bfa99b629165c12` still lacks the new batched successful `:ok` journal persistence and the fail-closed write checks. The fix is validated in an isolated exact-head runner, but must not be treated as deployed until the native check is green and the PR is merged. Keep the continuation guarded; after the PR can be merged, run exact-head production validation and verify successful journal rows on the live shards before relying on 24-hour cooldown across a wrap.
+Historical limitation as of 2026-11-28: PR #16 was not merged, and production runner `5ecd484fd0ae1524992dead43fba99b629165c12` lacked successful `:ok` journal persistence and fail-closed write checks. This was superseded on 2026-11-29 when combined PR #17 merged. Exact-head validation Runs #9/#10 and current-tip Runs #11–#15 passed; Enrich #315–#321 live logs then confirmed journal writes, the 24-hour cooldown and cursor recovery.
 
 
 ## Verified Run #282 — 2026-11-28 UTC
@@ -2355,7 +2355,7 @@ After all writer workflows were completed, a read-only Neon reconciliation confi
 
 The four-shard total increased from **3,271,748** to **3,306,936**, exactly matching the finalizer's **35,188** added count. Census control metadata on shard-01 records `census_last_found=36931`, `census_frontier_cursor=3469345`, and `census_last_update=1795864872`. No player IDs or personal profile details are published here.
 
-## PR #16 latest exact-head validation and native runner blocker — 2026-11-28 UTC
+## Historical PR #16 exact-head validation and native runner blocker — 2026-11-28 UTC (superseded by PR #17)
 
 PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) is now at head `868911a48d3e8ed3d0236c8f95b472d01d82e021`, based on production runner `5ecd484fd0ae1524992dead43fba99b629165c12`. The head pins the source repository's native sharding-test runner to Ubuntu 24.04.
 
@@ -2399,7 +2399,7 @@ The latest completed four-shard reconciliation predates this batch: canonical Ce
 
 All five full-refresh cycles remain `wrapped=false` and `completed=false`; the initial full refresh is not complete. The latest cursors have not yet passed the current known maximum, wrapped below 242336, and advanced back through the boundary with zero pending work.
 
-## PR #16 — latest native-check retry
+## Historical PR #16 native-check retry — 2026-11-28 (superseded by PR #17)
 
 PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) remains open/unmerged at exact head `868911a48d3e8ed3d0236c8f95b472d01d82e021`. Exact-head candidate validation Run #5 / [46139548311](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46139548311) verified that exact SHA, passed compileall, all 59 unit/SQLite tests, and disposable PostgreSQL four-shard writer integration.
 
@@ -2457,7 +2457,7 @@ PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) was closed (no
 
 The earlier PR #16 candidate exact-head public validator [Run #5 / 46139548311](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46139548311) passed `compileall`, all **59 unit/SQLite tests**, and disposable four-shard PostgreSQL integration. Native private-source checks failed before runner allocation, but those checks were not required branch protections: the `runner` branch reports `protected=false`, no required status-check contexts, and enforcement off.
 
-The merged PR #17 includes success-path `:ok` journal persistence, batched `:err` / `:gone` journal writes, the 24-hour successful-fetch cooldown, 10-minute error/gone cooldown, and fail-closed journal/cursor commits. These behaviors are deployed in the `runner` source revision; verify their first live worker run before claiming live canary success. No billing upgrade, spending control change, force merge, or required-check bypass was used.
+The merged PR #17 includes success-path `:ok` journal persistence, batched `:err` / `:gone` journal writes, the 24-hour successful-fetch cooldown, 10-minute error/gone cooldown, and fail-closed journal/cursor commits. These behaviors are deployed and live-confirmed by Enrich #315–#321. No billing upgrade, spending control change, force merge, or required-check bypass was used.
 
 
 ## Verified Enrichment Run #289 — 2026-11-28 UTC
@@ -2477,7 +2477,7 @@ Controller #376 / [46154194610](https://github.com/imu31465/bloxd-player-search-
 
 The current progress state after Run #289 is expected to have `last_run_id=46153244797`, `total_runs_observed=274`, with cursor ends **801080 / 797831 / 792052 / 797348 / 793769** (workers 0–4). The five cycles remain `wrapped=false` / `completed=false`. The full refresh remains incomplete; the current known four-shard maximum is **3,509,345** from Census #23 and is far ahead of these cursors.
 
-The missing successful-fetch `:ok` journal cooldown is still not deployed: PR #16 remains open/unmerged due the private-repository required native test check repeatedly failing before runner allocation. See the PR #16 section above; do not claim 24-hour success cooldown is active.
+Historical state at Run #290 (2026-11-28): the successful-fetch `:ok` journal cooldown was not deployed because PR #16 was still under review. On 2026-11-29 its changes were integrated into PR #17, merged, and confirmed in live Enrich #315–#321.
 
 
 ## Neon Free-plan capacity checkpoint — 2026-11-28 UTC
