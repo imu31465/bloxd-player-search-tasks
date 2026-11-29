@@ -2516,7 +2516,7 @@ Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 7
 
 ## Enrichment batching + successful-fetch journal deployed — PR #17 — 2026-11-29 UTC
 
-[PR #17](https://github.com/imu31465/bloxd-player-search/pull/17) was merged into the private source `runner` branch at **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. This is now the source revision that the next scheduled enrichment run will pin. The merge commit's Git tree `3cdef8820bb35d57b4fda6e9cde28c9c20c06ed8` is identical to the independently tested PR head tree, so the tested source code is exactly the merged source code.
+[PR #17](https://github.com/imu31465/bloxd-player-search/pull/17) was merged into the private source `runner` branch at **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. A documentation-only commit then advanced the branch tip to **`d26a37e873b4ff225d6b94af460bae4d113332b6`**. A GitHub compare confirms that this later commit changes only `README_SYSTEMS.md`; no runtime source file changed. The next Enrich prepare step must pin `d26a37e...` and all five workers must use that same SHA. The tested runtime tree remains the merged PR #17 source tree `3cdef8820bb35d57b4fda6e9cde28c9c20c06ed8`.
 
 ### What is now in the runner
 
@@ -2539,7 +2539,7 @@ Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 7
 - PR #17 merged by the ordinary GitHub merge endpoint at source runner SHA **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. The merged tree is identical to the candidate tree that passed validation.
 - [Pre-merge exact-tree Run #9](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225047273) and [post-merge exact-SHA Run #10](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225174370) both passed compileall, **59 unit/SQLite tests**, and the four-disposable-PostgreSQL-16-shard integration. Run #10 explicitly pinned the merged SHA.
 - [Post-merge public-runner validation Run #126](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225212565) also passed all eight jobs: source PR validation, merged runner scheduled-writer check, secrets/Neon read access, workflow YAML, merged-main source writer, Altare migrations, SP token, and production gateway/login.
-- The enrichment workflow now explicitly passes `--write-batch-size 25` (task commit `5fa811cf80a800649c7fb2898515e2f6c49c818a`). The source runner branch is confirmed at the merged SHA.
+- The enrichment workflow now explicitly passes `--write-batch-size 25` (task commit `5fa811cf80a800649c7fb2898515e2f6c49c818a`). The source runner branch is now at documentation-only SHA `d26a37e873b4ff225d6b94af460bae4d113332b6`; runtime files are unchanged.
 - Native source-repository checks still sometimes fail before runner allocation (`runner_id=0`, no steps/logs). The `runner` branch has no protection or required-check contexts, so these were non-required infrastructure failures; normal merge was used only after exact-head independent validation passed.
 - PR #16 is closed as superseded; all of its successful-fetch cooldown and fail-closed journal/cursor code was integrated into PR #17.
 
@@ -2548,3 +2548,16 @@ Census #33 / [46224684558](https://github.com/imu31465/bloxd-player-search-tasks
 Structured enrichment progress remains through Run #314 / `46223836194` (`total_runs_observed=299`), with worker cursor ends **851605 / 846361 / 840757 / 844568 / 841829**. All five cycles remain `wrapped=false` / `completed=false`. Run #314 used the old runner; the first live worker canary on `94f36d9f7e5202c3d8b015a94fff69a79d8850a0` is still pending.
 
 Do not claim a measured speedup until the first post-merge Enrich run pins the new SHA in prepare and all five workers, logs 25-profile DB flush count/cumulative persistence seconds, shows successful journal persistence and correct profile/snapshot totals, and delivers all five Discord notifications with HTTP 2xx. No Neon table reconciliation is allowed while a writer/controller is active. The full initial refresh is still incomplete.
+
+
+### Continuation controller safety-window recovery — 2026-11-29 UTC
+
+The continuation controller had a pre-check that exited when the next reserved Census :47 UTC slot was within 15 minutes, before reaching its existing downstream safe-writer wait loop. This caused the Census #33 completion controller #415 to finish without starting the next batch, relying on another five-minute schedule delivery.
+
+The pre-check was corrected in task workflow commit **`5b568d49326e34e6784c25d2bf7c33da505f9b86`**: it now proceeds to the existing `Wait for a safe census/sweep writer window` step, which polls active/queued writers and the 15-minute pre/post-slot guard before dispatch. It retains the 80-minute bounded wait and all shared-writer concurrency checks; it does not bypass the Census reservation or dispatch duplicates.
+
+Controller Run #416 / [46225668444](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225668444) was triggered by that workflow update at 04:38:07Z. At the latest inspection it passed checkout and the guard self-test, committed no changes to controller-owned progress, and was actively waiting in the safe-writer guard. This is intentional, not a deadlock. It should dispatch the next bounded Enrich run when the reserved :47 slot's arrival grace has passed and no writer is active/queued.
+
+The public task-repository post-merge validation Run #127 / [46225668441](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225668441) completed successfully on the same task-workflow commit. No private-repository Actions minutes or paid runners were used for this controller repair.
+
+Do not edit `ENRICH_PROGRESS.json`, start another writer, or query Neon while controller #416 or any writer is active. The last persisted state remains through Enrich #314 / `46223836194`; the first live post-merge Enrich canary has not started yet.
