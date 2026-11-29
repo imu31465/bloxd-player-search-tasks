@@ -66,7 +66,9 @@ jobs:
             python3 - <<'PY' > /tmp/enrich-run-logs/selected-run.txt
           import json
           import os
+          import re
           import urllib.request
+          from datetime import datetime, timezone
           from pathlib import Path
           progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
           last_run_id = int(progress.get("last_run_id") or 0)
@@ -100,6 +102,27 @@ jobs:
           # A five-minute controller poll also resumes a running chain after
           # the scheduled census writer has had its reserved slot.
           # Writers share player-search-writers, so don't race or starve them.
+          # Recover only the exact stale pause produced by the old hard-coded
+          # fetch-cap parser. Do not auto-resume pauses caused by real errors.
+          pause_reason = str(progress.get("last_pause_reason") or "")
+          stale_cap_pause = bool(
+              progress.get("status") == "paused"
+              and pause_reason.startswith("worker-")
+              and "-aborted-fetch cap " in pause_reason
+              and pause_reason.endswith(" reached")
+              and pause_reason.split("-aborted-fetch cap ", 1)[1][:-8].isdigit()
+          )
+          if stale_cap_pause:
+              progress["status"] = "running"
+              progress["last_pause_reason"] = None
+              progress["last_automatic_resume_reason"] = "fetch-cap-parser-compatibility"
+              progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+              Path("ENRICH_PROGRESS.json").write_text(
+                  json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
+                  encoding="utf-8",
+              )
+              print(f"Recovered safe fetch-cap-only pause: {pause_reason}")
+
           if progress.get("status") != "running":
               raise SystemExit(0)
           active_writer_ids = {426133178, 426133230, 426133266}
@@ -336,6 +359,13 @@ jobs:
               probe429_count = int(probe429.group(1)) if probe429 else 0
               pending_count = int(pending.group(1)) if pending else 0
               abort_reason = aborted.group(1) if aborted else None
+              # Any configured numeric fetch cap is a normal bounded stop.
+              is_fetch_cap_abort = bool(
+                  abort_reason
+                  and abort_reason.startswith("fetch cap ")
+                  and abort_reason.endswith(" reached")
+                  and abort_reason[10:-8].isdigit()
+              )
 
               worker_state[str(shard)] = {
                   "cursor_start": start,
@@ -402,11 +432,11 @@ jobs:
                   and abort_reason.startswith("re-mint unavailable after retries")
                   and int(cycle.get("retry_count", 0)) <= 3
               )
-              if (abort_reason and abort_reason != "fetch cap 400 reached"
+              if (abort_reason and not is_fetch_cap_abort
                       and not probe_storm_abort and not retryable_remint_abort):
                   pause_reason = f"worker-{shard}-aborted-{abort_reason}"
                   break
-              if pending_count and abort_reason != "fetch cap 400 reached":
+              if pending_count and not is_fetch_cap_abort:
                   retryable_fetch_error = bool(
                       err_count
                       and (abort_reason is None or retryable_remint_abort)
