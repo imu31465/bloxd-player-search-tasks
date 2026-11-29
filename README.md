@@ -2517,3 +2517,27 @@ Totals: **2,000 successful fetches**, **2,000 tracked-profile changes/snapshots*
 Continuation controller #377 / [46155172417](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46155172417) is active after Run #290; no writer was active at the last poll. Do not manually dispatch a writer. Wait for controller #377 to commit the progress state and either dispatch exactly one next bounded run or enter its protected writer-window wait. Four-shard Neon reconciliation and controller-owned progress-note updates remain blocked until both the controller and all writers are inactive and not queued.
 
 Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 795769**. All five cycles are still `wrapped=false` / `completed=false`. The full refresh remains incomplete; all cursors remain far below the latest known dataset maximum **3,509,345** from Census #23. PR #16's successful-fetch `:ok` cooldown is still not deployed because the private source repository's required native test job still fails before runner allocation; see the exact-head blocker section above.
+
+## Enrichment persistence batching proposal — PR #17 — 2026-11-29 UTC
+
+This is a **proposed, not-yet-deployed** optimization for the first full-profile refresh. Production remains on runner SHA `1e5975e1e723607fb69667cde82e350444bd08b5`; the PR branch has not been merged and no production job has loaded it.
+
+### Measured bottleneck in the current source
+
+The current successful-profile path calls the player upsert and snapshot writer separately for each fetched player. Each path opens its own physical-shard session and commits independently. At 400 successful profiles per worker, this can mean up to approximately **800 player/snapshot commits per worker** (actual snapshot inserts may be lower when no tracked field changed).
+
+### Proposed change
+
+[PR #17 — Batch full-profile shard writes](https://github.com/imu31465/bloxd-player-search/pull/17), exact head `614c66bdb5ae5d93ff583dfb2462605b389b314f`, buffers 25 successful profile records and persists them in one transaction per physical shard per flush. Player upserts and changed snapshots share the transaction; latest snapshots are looked up as a batch, and the 12-row history retention is applied as a batch. Every buffer is flushed before cursor persistence. A failed shard transaction rolls back that shard's player+snapshot writes and the run fails before moving the cursor.
+
+For a 400-profile worker, the current upper-bound estimate of 800 commits becomes at most 16 flushes × 4 shard commits = **64 commits**, a reduction of up to about **92% in transaction count**. This is an arithmetic estimate, not a demonstrated wall-clock speedup; the candidate adds a DB flush count and cumulative persistence-time metric to each worker summary so the canary can measure the actual gain.
+
+The change deliberately leaves the external API workload unchanged: five workers, `--sleep 0.7`, `--fetch-cap 400`, and existing re-mint/WAF handling. It does not increase request concurrency, reduce API pacing, alter cursors, or change the Neon plan.
+
+### Exact-head validation and blocker
+
+- [Candidate validation Run #8](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46219556534) fetched exact head `614c66bdb5ae5d93ff583dfb2462605b389b314f`, compiled successfully, passed all **55 unit/SQLite tests**, and passed the **four-disposable-PostgreSQL-16-shard** writer integration.
+- [Native source check Run #73](https://github.com/imu31465/bloxd-player-search/actions/runs/46219553766) failed before a runner was allocated: job `141211006915` had `runner_id=0`, no runner name, `steps=[]`, and no log URL. This is an infrastructure-side pre-execution failure, not candidate test output.
+- The blocker is documented in [PR #17](https://github.com/imu31465/bloxd-player-search/pull/17). The PR remains open and unmerged; required checks are not bypassed.
+
+No production database writes, Neon setting changes, or workflow dispatches were made for this proposal. Deploy only after native required checks are green; then compare identical live worker metrics before considering any change to the external API pacing.
