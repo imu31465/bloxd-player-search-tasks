@@ -56,8 +56,8 @@ jobs:
           progress_path = Path("ENRICH_PROGRESS.json")
           progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.exists() else {}
           completed = progress.get("completed_shards", [])
-          if not isinstance(completed, list) or any(item not in [0, 1, 2, 3, 4] for item in completed):
-              raise SystemExit("ENRICH_PROGRESS.json completed_shards must be a list of shard indexes 0..4")
+          if not isinstance(completed, list) or any(item not in list(range(10)) for item in completed):
+              raise SystemExit("ENRICH_PROGRESS.json completed_shards must be a list of shard indexes 0..9")
           print("enabled=" + str(enabled).lower())
           print("completed_shards=," + ",".join(str(item) for item in sorted(set(completed))) + ",")
           PY
@@ -89,18 +89,117 @@ jobs:
           echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "Pinned source runner SHA: $SOURCE_SHA"
 
-  drip:
+  seed_partitions:
     needs: [cutover-gate, prepare]
-    if: ${{ needs.cutover-gate.outputs.enabled == 'true' }}
+    if: ${{ needs.cutover-gate.outputs.enabled == 'true' && !inputs.force_ids }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL metadata client
+        run: pip install "SQLAlchemy>=2.0,<3" "psycopg[binary]>=3.2,<4"
+      - name: Seed modulo-10 child cursors from proven modulo-5 cursors
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from sqlalchemy import create_engine, text
+
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          layout = int(progress.get("worker_count", 5))
+          engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+          child_keys = [f"census_enrich_cursor_{i}" for i in range(5, 10)]
+
+          with engine.begin() as connection:
+              if layout == 10:
+                  missing = [
+                      key for key in child_keys
+                      if connection.execute(
+                          text("SELECT 1 FROM meta WHERE key = :key"),
+                          {"key": key},
+                      ).scalar_one_or_none() is None
+                  ]
+                  if missing:
+                      raise SystemExit(
+                          "ten-worker layout is recorded but child cursors are missing; "
+                          "stop and reconcile rather than re-seeding"
+                      )
+                  print("modulo-10 cursor layout already active; child cursors preserved")
+              elif layout != 5:
+                  raise SystemExit(f"unsupported prior enrichment worker layout: {layout}")
+              else:
+                  completed = progress.get("completed_shards", [])
+                  cycles = progress.get("worker_cycles", {})
+                  if completed or any(
+                      bool(value.get("wrapped")) or bool(value.get("completed"))
+                      for value in cycles.values()
+                  ):
+                      raise SystemExit(
+                          "refusing modulo-5 to modulo-10 migration after a worker cycle "
+                          "has wrapped/completed; planner reconciliation is required"
+                      )
+
+                  parent_values = {}
+                  for parent in range(5):
+                      key = f"census_enrich_cursor_{parent}"
+                      value = connection.execute(
+                          text("SELECT value FROM meta WHERE key = :key"),
+                          {"key": key},
+                      ).scalar_one_or_none()
+                      if value is None:
+                          raise SystemExit(f"required parent cursor {key} is missing")
+                      parent_values[parent] = str(int(value))
+
+                  seeded = []
+                  for child in range(5, 10):
+                      key = f"census_enrich_cursor_{child}"
+                      expected = parent_values[child - 5]
+                      existing = connection.execute(
+                          text("SELECT value FROM meta WHERE key = :key"),
+                          {"key": key},
+                      ).scalar_one_or_none()
+                      if existing is None:
+                          connection.execute(
+                              text(
+                                  "INSERT INTO meta (key, value) VALUES (:key, :value) "
+                                  "ON CONFLICT (key) DO NOTHING"
+                              ),
+                              {"key": key, "value": expected},
+                          )
+                          existing = connection.execute(
+                              text("SELECT value FROM meta WHERE key = :key"),
+                              {"key": key},
+                          ).scalar_one_or_none()
+                          seeded.append(child)
+                      if existing is None or str(int(existing)) != expected:
+                          raise SystemExit(
+                              f"child cursor {key} diverges from parent worker {child - 5}; "
+                              "refusing to overwrite an existing cursor"
+                          )
+                  print(f"seeded/verified child modulo cursors: {','.join(map(str, range(5, 10)))}")
+          engine.dispose()
+          PY
+
+  drip:
+    needs: [cutover-gate, prepare, seed_partitions]
+    if: ${{ always() && !cancelled() && needs.cutover-gate.outputs.enabled == 'true' && needs.prepare.result == 'success' && (inputs.force_ids || needs.seed_partitions.result == 'success') }}
     env:
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 10
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - name: Clone task sources at the pinned runner revision
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
@@ -154,7 +253,7 @@ jobs:
             echo "SP token resolution failed; app.py will derive live or use the committed fallback"
           fi
 
-      - name: Drip refresh partition ${{ matrix.shard }}/5
+      - name: Drip refresh partition ${{ matrix.shard }}/10
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
         env:
           DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
@@ -183,21 +282,21 @@ jobs:
               raise SystemExit("SHARD_PROJECT_IDS and SHARD_DATABASE_URLS must contain all four configured shards")
           print("Storage map validated: 64 buckets, 16 per shard; all four shard configs present")
           PY
-          # Five independent modulo partitions use isolated cursor keys and
-          # runner IPs. Every row without a successful fetch in the last 24h
-          # is eligible for a full-profile refresh, independent of its name.
-          # Keep the 1,000-row inspection window, 400-fetch cap and 0.7-second
-          # pacing; cooldown and cursor logic retain work safely.
-          # Source revision is resolved from runner for this batch; PR #11 removed the old redirect/name gate.
-          ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 \
-                --shard "${{ matrix.shard }}/5")
+          # Ten independent modulo partitions run on separate public runners.
+          # Normal pilot capacity stays comparable: 10x500 candidate rows and
+          # 10x200 fetch cap, versus 5x1,000 and 5x400 before the pilot.
+          # Keep each runner's 0.7s pacing and batch25; controller pauses the
+          # automatic chain if any pilot worker reports a fetch error/throttle.
           if [ -n "$FORCE_IDS_INPUT" ]; then
             if [[ ! "$FORCE_IDS_INPUT" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
               echo "force_ids must be a comma-separated list of non-negative integers" >&2
               exit 2
             fi
             echo "forced ids: $FORCE_IDS_INPUT"
+            ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 --shard "${{ matrix.shard }}/10")
             ARGS+=(--force-ids "$FORCE_IDS_INPUT")
+          else
+            ARGS=(--limit 500 --sleep 0.7 --fetch-cap 200 --write-batch-size 25 --shard "${{ matrix.shard }}/10")
           fi
           python tools/run_masked.py tools/enrich_profiles.py "${ARGS[@]}"
 
