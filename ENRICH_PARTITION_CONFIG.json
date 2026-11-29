@@ -9,6 +9,8 @@
   "migration_from_namespace": "census_enrich_cursor",
   "inspection_limit": 1000,
   "fetch_cap": 400,
-  "sleep_seconds": 0.7,
-  "write_batch_size": 25
+  "sleep_seconds": 1.4,
+  "write_batch_size": 25,
+  "baseline_worker_count": 5,
+  "baseline_sleep_seconds": 0.7
 }
