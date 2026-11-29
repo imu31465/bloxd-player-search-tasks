@@ -49,7 +49,7 @@ jobs:
           ) < 1e-9
           assert config["write_batch_size"] == 25
           assert config["source_sha"] == request["source_sha"]
-          assert config["source_sha"] == "8b96bfeade027aea87b5ae76945f129af117e714"
+          assert config["source_sha"] == "bd0deeffd9efd21c2199a9d04c3e6a2b3b48f8e1"
           assert progress.get("worker_count", 5) == 5
           assert set(progress["worker_cycles"]) == {"0", "1", "2", "3", "4"}
           assert progress.get("last_run_id") is not None
