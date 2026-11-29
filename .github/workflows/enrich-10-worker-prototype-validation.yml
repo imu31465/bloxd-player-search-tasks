@@ -127,6 +127,10 @@ jobs:
           assert parity_position < progress_migration_position
           assert "default_transaction_read_only=on" in Path(".github/scripts/verify_enrich_cursor_parity.py").read_text(encoding="utf-8")
           assert "SET TRANSACTION READ ONLY" in Path(".github/scripts/verify_enrich_cursor_parity.py").read_text(encoding="utf-8")
+          parity_script = Path(".github/scripts/verify_enrich_cursor_parity.py").read_text(encoding="utf-8")
+          assert "SELECT key, value FROM meta WHERE key = ANY(%s)" in parity_script
+          assert "previous_latest_workers" in Path(".github/scripts/enrich_partition_transition.py").read_text(encoding="utf-8")
+          assert 'progress["latest_workers"] = {}' in Path(".github/scripts/enrich_partition_transition.py").read_text(encoding="utf-8")
           secret_expression = "$" + "{{ secrets.SHARD_01_DATABASE_URL }}"
           assert "DATABASE_URL: " + secret_expression in controller
           assert "Migrate partition progress after all legacy writers drain" in controller
