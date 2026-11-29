@@ -1,7 +1,7 @@
 {
-  "source_sha": "8b96bfeade027aea87b5ae76945f129af117e714",
+  "source_sha": "bd0deeffd9efd21c2199a9d04c3e6a2b3b48f8e1",
   "pull_request": null,
-  "purpose": "Validate the final fail-closed 5-to-10 modulo cursor refinement prototype on an isolated private-source branch before any production use.",
-  "created_at": "2026-11-29T11:12:00Z",
-  "note": "Source branch: perf/versioned-enrich-cursor-namespace. Adds versioned cursor namespaces, explicit initial cursors, safe cursor inheritance from an old modulo partition set only when the target count is a strict integer multiple of the source count, and fail-closed checks for missing/invalid source cursor values. Tests cover 5-to-10 exact partition refinement, source-cursor mapping, and isolated modulo5/6/8/10 coverage. Prototype only; do not deploy to runner or production. Run compileall, full unit/SQLite suite and four disposable PostgreSQL16 shard integration on public task-repository runners only. Never invoke private source Actions, use paid runners, or connect to production Neon."
+  "purpose": "Validate the final fail-closed versioned cursor prototype, including 5-to-10 modulo refinement and existing target-cursor integrity, on an isolated private-source branch before any production use.",
+  "created_at": "2026-11-29T11:42:00Z",
+  "note": "Source branch: perf/versioned-enrich-cursor-namespace. Adds cursor namespace isolation, explicit initial cursor resolution, exact integer-multiple migration from old modulo partitions, and fail-closed validation of missing or malformed source and already-created target cursors. Tests include exact-once modulo5/6/8/10 coverage. Prototype only; never deploy to runner or production. Run compileall, full unit/SQLite suite and four disposable PostgreSQL16 shard integration on public task-repository runners only. Never invoke private source Actions, use paid runners, or connect to production Neon."
 }
