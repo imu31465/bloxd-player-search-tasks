@@ -62,6 +62,34 @@ def migrate_progress(progress: dict[str, Any], config: dict[str, Any]) -> bool:
     if current_count == target_count:
         if current_namespace != target_namespace:
             raise ValueError("worker_count already matches but cursor namespace does not")
+        target_cycles = progress.get("worker_cycles")
+        expected_target_keys = {str(index) for index in range(target_count)}
+        if not isinstance(target_cycles, dict) or set(target_cycles) != expected_target_keys:
+            raise ValueError("target worker_cycles keys do not match the migrated worker count")
+        for target_index in range(target_count):
+            cycle = target_cycles[str(target_index)]
+            if not isinstance(cycle, dict):
+                raise ValueError(f"target worker cycle {target_index} is invalid")
+            start_cursor = cycle.get("start_cursor")
+            if isinstance(start_cursor, bool) or not isinstance(start_cursor, int) or start_cursor < 1:
+                raise ValueError(f"target worker cycle {target_index} has an invalid start_cursor")
+            if not isinstance(cycle.get("wrapped"), bool) or not isinstance(cycle.get("completed"), bool):
+                raise ValueError(f"target worker cycle {target_index} has invalid completion flags")
+        target_completed = progress.get("completed_shards", [])
+        if not isinstance(target_completed, list) or any(
+            isinstance(index, bool)
+            or not isinstance(index, int)
+            or index < 0
+            or index >= target_count
+            for index in target_completed
+        ) or len(set(target_completed)) != len(target_completed):
+            raise ValueError("target completed_shards does not match the target worker count")
+        completed_from_cycles = {
+            index for index in range(target_count)
+            if target_cycles[str(index)].get("completed") is True
+        }
+        if set(target_completed) != completed_from_cycles:
+            raise ValueError("target completed_shards and worker_cycles are inconsistent")
         return False
     if current_count != source_count or current_namespace != source_namespace:
         raise ValueError(
@@ -158,6 +186,14 @@ def self_test() -> None:
     assert base["worker_cycles"]["4"] == base["worker_cycles"]["9"]
     assert base["worker_cycles"]["2"]["wrapped"] is True
     assert migrate_progress(base, config) is False
+    corrupt_target = copy.deepcopy(base)
+    corrupt_target["worker_cycles"].pop("9")
+    try:
+        migrate_progress(corrupt_target, config)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("corrupt target progress must not be accepted as migrated")
     for bad in (
         {**config, "worker_count": 8},
         {**config, "worker_count": 5},
@@ -204,8 +240,18 @@ def self_test() -> None:
     }
     invalid_states.append(extra_cycle)
 
-    mismatch = copy.deepcopy(base)
-    mismatch["completed_shards"] = []
+    mismatch = {
+        "status": "running",
+        "worker_cycles": {
+            str(index): {
+                "start_cursor": 242336,
+                "wrapped": index == 4,
+                "completed": index == 4,
+            }
+            for index in range(5)
+        },
+        "completed_shards": [],
+    }
     invalid_states.append(mismatch)
 
     invalid_cursor = copy.deepcopy({
