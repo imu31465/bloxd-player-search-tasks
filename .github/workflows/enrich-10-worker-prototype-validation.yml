@@ -120,6 +120,13 @@ jobs:
           assert "len(completed) == worker_count" in controller
           assert "enrich_partition_transition.py" in controller
           assert "Migrate partition progress after all legacy writers drain" in controller
+          assert "active = [" in controller
+          assert "minutes_since_slot <= 15 or minutes_to_slot <= 15" in controller
+          catchup_position = controller.index("Catch up completed enrichment runs before dispatch")
+          census_position = controller.index("Recover overdue census before another enrichment writer")
+          migration_position = controller.index("Migrate partition progress after all legacy writers drain")
+          dispatch_position = controller.index("Dispatch the next bounded pass")
+          assert catchup_position < census_position < migration_position < dispatch_position
           assert "steps.catch-up.outputs.pending != 'true'" in controller
           assert "steps.census-recovery.outputs.dispatched != 'true'" in controller
           assert "steps.partition-migration.outputs.migrated == 'true'" in controller
