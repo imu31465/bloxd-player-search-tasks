@@ -40,7 +40,13 @@ jobs:
           assert config["worker_count"] % config["migration_from_count"] == 0
           assert config["cursor_namespace"] != config["migration_from_namespace"]
           assert config["fetch_cap"] == 400
-          assert config["sleep_seconds"] == 0.7
+          assert config["baseline_worker_count"] == 5
+          assert config["baseline_sleep_seconds"] == 0.7
+          assert config["sleep_seconds"] == 1.4
+          assert abs(
+              config["worker_count"] / config["sleep_seconds"]
+              - config["baseline_worker_count"] / config["baseline_sleep_seconds"]
+          ) < 1e-9
           assert config["write_batch_size"] == 25
           assert config["source_sha"] == request["source_sha"]
           assert config["source_sha"] == "8b96bfeade027aea87b5ae76945f129af117e714"
