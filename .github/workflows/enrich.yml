@@ -40,9 +40,20 @@ jobs:
     outputs:
       enabled: ${{ steps.read.outputs.enabled }}
       completed_shards: ${{ steps.read.outputs.completed_shards }}
+      shard_count: ${{ steps.read.outputs.shard_count }}
+      shards: ${{ steps.read.outputs.shards }}
+      max_parallel: ${{ steps.read.outputs.max_parallel }}
+      cursor_namespace: ${{ steps.read.outputs.cursor_namespace }}
+      migration_from_count: ${{ steps.read.outputs.migration_from_count }}
+      migration_from_namespace: ${{ steps.read.outputs.migration_from_namespace }}
+      inspection_limit: ${{ steps.read.outputs.inspection_limit }}
+      fetch_cap: ${{ steps.read.outputs.fetch_cap }}
+      sleep_seconds: ${{ steps.read.outputs.sleep_seconds }}
+      write_batch_size: ${{ steps.read.outputs.write_batch_size }}
+      source_sha: ${{ steps.read.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v4
-      - name: Read fail-closed CUTOVER.json and enrichment progress
+      - name: Read prototype partition config and fail closed on unprepared migration
         id: read
         shell: bash
         run: |
@@ -53,13 +64,50 @@ jobs:
           enabled = state.get("enabled") if isinstance(state, dict) else None
           if not isinstance(enabled, bool):
               raise SystemExit("CUTOVER.json must contain a boolean enabled field")
+          config = json.loads(Path("ENRICH_PARTITION_CONFIG.json").read_text(encoding="utf-8"))
+          if config.get("mode") != "prototype":
+              raise SystemExit("prototype workflow must never be used as production config")
+          worker_count = int(config.get("worker_count", 0))
+          max_parallel = int(config.get("max_parallel", 0))
+          migration_from_count = int(config.get("migration_from_count", 0))
+          if worker_count < 1 or max_parallel != worker_count:
+              raise SystemExit("worker_count and max_parallel must be positive and equal")
+          if migration_from_count < 1 or worker_count <= migration_from_count or worker_count % migration_from_count:
+              raise SystemExit("target partition count must be a strict integer multiple of source count")
+          cursor_namespace = config.get("cursor_namespace")
+          migration_from_namespace = config.get("migration_from_namespace")
+          if not isinstance(cursor_namespace, str) or not isinstance(migration_from_namespace, str) or cursor_namespace == migration_from_namespace:
+              raise SystemExit("source and target cursor namespaces must differ")
+          source_sha = config.get("source_sha")
+          if not isinstance(source_sha, str) or len(source_sha) != 40 or any(ch not in "0123456789abcdef" for ch in source_sha):
+              raise SystemExit("source_sha must be a full lowercase Git SHA")
+          inspection_limit = int(config.get("inspection_limit", 0))
+          fetch_cap = int(config.get("fetch_cap", 0))
+          sleep_seconds = float(config.get("sleep_seconds", 0))
+          write_batch_size = int(config.get("write_batch_size", 0))
+          if inspection_limit < 1 or fetch_cap < 1 or sleep_seconds <= 0 or write_batch_size < 1:
+              raise SystemExit("inspection, fetch, pacing and DB batch settings must be positive")
           progress_path = Path("ENRICH_PROGRESS.json")
           progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.exists() else {}
+          progress_workers = int(progress.get("worker_count", migration_from_count))
+          if progress_workers != worker_count:
+              raise SystemExit("controller must migrate progress before a new partition writer starts")
           completed = progress.get("completed_shards", [])
-          if not isinstance(completed, list) or any(item not in [0, 1, 2, 3, 4] for item in completed):
-              raise SystemExit("ENRICH_PROGRESS.json completed_shards must be a list of shard indexes 0..4")
+          if not isinstance(completed, list) or any(not isinstance(x, int) or x < 0 or x >= worker_count for x in completed):
+              raise SystemExit("completed_shards contains an invalid worker index")
           print("enabled=" + str(enabled).lower())
-          print("completed_shards=," + ",".join(str(item) for item in sorted(set(completed))) + ",")
+          print("completed_shards=," + ",".join(str(x) for x in sorted(set(completed))) + ",")
+          print("shard_count=" + str(worker_count))
+          print("shards=" + json.dumps(list(range(worker_count))))
+          print("max_parallel=" + str(max_parallel))
+          print("cursor_namespace=" + cursor_namespace)
+          print("migration_from_count=" + str(migration_from_count))
+          print("migration_from_namespace=" + migration_from_namespace)
+          print("inspection_limit=" + str(inspection_limit))
+          print("fetch_cap=" + str(fetch_cap))
+          print("sleep_seconds=" + str(sleep_seconds))
+          print("write_batch_size=" + str(write_batch_size))
+          print("source_sha=" + source_sha)
           PY
       - name: Report continuation mode
         run: echo "ENRICH_CONTINUATION=${{ inputs.continue_chain || false }}"
@@ -69,12 +117,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
+      source_sha: ${{ needs.cutover-gate.outputs.source_sha }}
     steps:
-      - name: Resolve one private runner revision for all five workers
+      - name: Resolve and checkout the exact validated private source revision
         id: source
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          SOURCE_SHA: ${{ needs.cutover-gate.outputs.source_sha }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
@@ -83,11 +132,12 @@ jobs:
           ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
           git clone --depth 1 --branch runner --filter=blob:none --sparse \
             git@github.com:imu31465/bloxd-player-search.git src
-          SOURCE_SHA="$(git -C src rev-parse HEAD)"
+          git -C src fetch --depth 1 origin "$SOURCE_SHA"
+          git -C src checkout --detach "$SOURCE_SHA"
           rm -f ~/.ssh/id_ed25519
           unset DEPLOY_KEY
           echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
-          echo "Pinned source runner SHA: $SOURCE_SHA"
+          echo "Pinned exact source SHA: $SOURCE_SHA"
 
   drip:
     needs: [cutover-gate, prepare]
@@ -98,9 +148,9 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: ${{ fromJSON(needs.cutover-gate.outputs.max_parallel) }}
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.cutover-gate.outputs.shards) }}
     steps:
       - name: Clone task sources at the pinned runner revision
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
@@ -154,11 +204,19 @@ jobs:
             echo "SP token resolution failed; app.py will derive live or use the committed fallback"
           fi
 
-      - name: Drip refresh partition ${{ matrix.shard }}/5
+      - name: Drip refresh partition ${{ matrix.shard }}/${{ needs.cutover-gate.outputs.shard_count }}
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
         env:
           DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
           SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
+          SHARD_COUNT: ${{ needs.cutover-gate.outputs.shard_count }}
+          CURSOR_NAMESPACE: ${{ needs.cutover-gate.outputs.cursor_namespace }}
+          MIGRATION_FROM_COUNT: ${{ needs.cutover-gate.outputs.migration_from_count }}
+          MIGRATION_FROM_NAMESPACE: ${{ needs.cutover-gate.outputs.migration_from_namespace }}
+          INSPECTION_LIMIT: ${{ needs.cutover-gate.outputs.inspection_limit }}
+          FETCH_CAP: ${{ needs.cutover-gate.outputs.fetch_cap }}
+          SLEEP_SECONDS: ${{ needs.cutover-gate.outputs.sleep_seconds }}
+          WRITE_BATCH_SIZE: ${{ needs.cutover-gate.outputs.write_batch_size }}
           SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
           SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -189,8 +247,11 @@ jobs:
           # Keep the 1,000-row inspection window, conservative 400-fetch cap and 0.7-second
           # pacing; cooldown and cursor logic retain work safely.
           # Source revision is resolved from runner for this batch; PR #11 removed the old redirect/name gate.
-          ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 \
-                --shard "${{ matrix.shard }}/5")
+          ARGS=(--limit "$INSPECTION_LIMIT" --sleep "$SLEEP_SECONDS" --fetch-cap "$FETCH_CAP" --write-batch-size "$WRITE_BATCH_SIZE" \
+                --shard "${{ matrix.shard }}/$SHARD_COUNT" \
+                --cursor-namespace "$CURSOR_NAMESPACE" \
+                --cursor-migrate-from-count "$MIGRATION_FROM_COUNT" \
+                --cursor-migrate-from-namespace "$MIGRATION_FROM_NAMESPACE")
           if [ -n "$FORCE_IDS_INPUT" ]; then
             if [[ ! "$FORCE_IDS_INPUT" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
               echo "force_ids must be a comma-separated list of non-negative integers" >&2
@@ -216,7 +277,7 @@ jobs:
                 "color": 15158332,
                 "fields": [
                   {"name": "リポジトリ", "value": "'"${GITHUB_REPOSITORY}"'", "inline": true},
-                  {"name": "シャード", "value": "${{ matrix.shard }}/5", "inline": true},
+                  {"name": "シャード", "value": "${{ matrix.shard }}/${{ needs.cutover-gate.outputs.shard_count }}", "inline": true},
                   {"name": "実行ログ", "value": "[run #'"${GITHUB_RUN_NUMBER}"']('"$RUN_URL"')", "inline": true}
                 ],
                 "timestamp": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"
