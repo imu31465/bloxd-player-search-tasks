@@ -36,7 +36,7 @@ source and player data are not copied here.
 |---|---|---|
 | `census.yml` | Hourly at :47 UTC + manual + guarded overdue recovery | Four parallel ID-range workers; shared moving frontier |
 | `sweep.yml` | Manual recovery + cutover-file transition | Five concurrent social-profile recovery workers |
-| `enrich.yml` | Daily + manual + `ENRICH_NOW.json` commit | Full-profile refresh for every player whose last successful fetch is at least 24h old; also supports forced IDs |
+| `enrich.yml` | Daily + manual + `ENRICH_NOW.json` commit | Five-part full-profile cursor refresh; also supports forced IDs. Persistent successful-fetch `:ok` markers (and therefore the intended 24h success cooldown) are pending source PR #16. |
 | `enrich-continuation.yml` | `workflow_run` after enrich/census/sweep completion + every 5 minutes + manual | Reconcile exact worker logs; recover overdue census before dispatching the next enrichment batch |
 | `name-scan.yml` | Manual | Four-character name availability scan |
 | `source-pr-validation.yml` | Manual + workflow-file update | Test merged source `main`/`runner` and merged Altare `main`, run PostgreSQL integration suites on disposable services, verify runner secrets with read-only Neon SELECTs, and lint workflow YAML |
