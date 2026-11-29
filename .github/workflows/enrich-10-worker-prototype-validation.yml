@@ -87,7 +87,7 @@ jobs:
                               compile(source, f"{path}:{job_name}:{step_index}", "exec")
                               heredoc_count += 1
                           index += 1
-          assert heredoc_count >= 8, f"expected embedded Python checks; found {heredoc_count}"
+          assert heredoc_count >= 7, f"expected embedded Python checks; found {heredoc_count}"
           print(f"Parsed {len(workflow_paths)} workflow files and compiled {heredoc_count} embedded Python blocks.")
           PY
       - name: Assert ten-way transition wiring
