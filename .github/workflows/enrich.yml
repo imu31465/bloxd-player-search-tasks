@@ -51,6 +51,7 @@ jobs:
       sleep_seconds: ${{ steps.read.outputs.sleep_seconds }}
       write_batch_size: ${{ steps.read.outputs.write_batch_size }}
       source_sha: ${{ steps.read.outputs.source_sha }}
+      writer_authorized: ${{ steps.read.outputs.writer_authorized }}
     steps:
       - uses: actions/checkout@v4
       - name: Read prototype partition config and fail closed on unprepared migration
@@ -108,12 +109,13 @@ jobs:
           print("sleep_seconds=" + str(sleep_seconds))
           print("write_batch_size=" + str(write_batch_size))
           print("source_sha=" + source_sha)
+          print("writer_authorized=false")
           PY
       - name: Report continuation mode
         run: echo "ENRICH_CONTINUATION=${{ inputs.continue_chain || false }}"
   prepare:
     needs: cutover-gate
-    if: ${{ needs.cutover-gate.outputs.enabled == 'true' }}
+    if: ${{ needs.cutover-gate.outputs.enabled == 'true' && needs.cutover-gate.outputs.writer_authorized == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -141,7 +143,7 @@ jobs:
 
   drip:
     needs: [cutover-gate, prepare]
-    if: ${{ needs.cutover-gate.outputs.enabled == 'true' }}
+    if: ${{ needs.cutover-gate.outputs.enabled == 'true' && needs.cutover-gate.outputs.writer_authorized == 'true' }}
     env:
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
     runs-on: ubuntu-latest
@@ -287,7 +289,7 @@ jobs:
 
   notify-controller:
     needs: [cutover-gate, prepare, drip]
-    if: ${{ always() && !cancelled() && needs.cutover-gate.result == 'success' && needs.cutover-gate.outputs.enabled == 'true' }}
+    if: ${{ always() && !cancelled() && needs.cutover-gate.result == 'success' && needs.cutover-gate.outputs.enabled == 'true' && needs.cutover-gate.outputs.writer_authorized == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
