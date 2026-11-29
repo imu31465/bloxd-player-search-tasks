@@ -2,19 +2,19 @@
   "status": "paused",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
-  "total_runs_observed": 313,
+  "total_runs_observed": 314,
   "completed_shards": [],
-  "last_run_id": 46242567810,
-  "last_seen_at": "2026-11-29T08:34:32.910648+00:00",
+  "last_run_id": 46247023749,
+  "last_seen_at": "2026-11-29T09:30:11.088191+00:00",
   "latest_workers": {
     "0": {
-      "cursor_start": 877135,
-      "cursor_end": 879385,
+      "cursor_start": 879385,
+      "cursor_end": 881640,
       "err": 0,
       "probe429": 0,
-      "pending": 550,
+      "pending": 549,
       "abort_reason": "fetch cap 450 reached",
-      "summary": "2026-11-29T08:33:48.6654658Z 🧬 bloxd enrich: ok 450, changed 450 (colour 450 cosmetics 429 name 3 games 2), refreshed 450, snapshots 450, gone 0, err 0, skipped 0, pending 550 · cursor 877135->879385 · 422s · DB 18 batch(es) / 23.2s · ABORTED (fetch cap 450 reached) [mode=cursor shard=0/5]",
+      "summary": "2026-11-29T09:29:16.0324664Z 🧬 bloxd enrich: ok 450, changed 450 (colour 450 cosmetics 438 name 8 games 4), refreshed 450, snapshots 450, gone 1, err 0, skipped 0, pending 549 · cursor 879385->881640 · 411s · DB 18 batch(es) / 10.6s · ABORTED (fetch cap 450 reached) [mode=cursor shard=0/5]",
       "retry_count": 0
     }
   },
