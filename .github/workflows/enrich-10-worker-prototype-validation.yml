@@ -25,6 +25,8 @@ jobs:
         run: |
           set -euo pipefail
           python .github/scripts/enrich_partition_transition.py --self-test
+          python .github/scripts/verify_enrich_cursor_parity.py --self-test
+          python -m py_compile .github/scripts/enrich_partition_transition.py .github/scripts/verify_enrich_cursor_parity.py
           python - <<'PY'
           import json
           from pathlib import Path
@@ -119,6 +121,14 @@ jobs:
           assert "shard={shard}/{worker_count}" in controller
           assert "len(completed) == worker_count" in controller
           assert "enrich_partition_transition.py" in controller
+          assert "verify_enrich_cursor_parity.py" in controller
+          parity_position = controller.index("verify_enrich_cursor_parity.py")
+          progress_migration_position = controller.index('".github/scripts/enrich_partition_transition.py"')
+          assert parity_position < progress_migration_position
+          assert "default_transaction_read_only=on" in Path(".github/scripts/verify_enrich_cursor_parity.py").read_text(encoding="utf-8")
+          assert "SET TRANSACTION READ ONLY" in Path(".github/scripts/verify_enrich_cursor_parity.py").read_text(encoding="utf-8")
+          secret_expression = "$" + "{{ secrets.SHARD_01_DATABASE_URL }}"
+          assert "DATABASE_URL: " + secret_expression in controller
           assert "Migrate partition progress after all legacy writers drain" in controller
           assert "active = [" in controller
           assert "minutes_since_slot <= 15 or minutes_to_slot <= 15" in controller
