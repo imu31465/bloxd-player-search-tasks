@@ -103,6 +103,11 @@ jobs:
           assert "--cursor-namespace" in enrich
           assert "worker_count = int(progress.get(\"worker_count\", 5))" in controller
           assert "set(workers) != set(range(worker_count))" in controller
+          assert "expected_workers = set(range(worker_count)) - completed" in controller
+          assert "shard in expected_workers" in controller
+          assert "for shard in sorted(expected_workers)" in controller
+          assert "REF: ${{ github.ref_name }}" in controller
+          assert "ref=${REF}" in controller
           assert "set(range(worker_count)) - completed" in controller
           assert "shard={shard}/{worker_count}" in controller
           assert "len(completed) == worker_count" in controller
