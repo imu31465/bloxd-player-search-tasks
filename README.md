@@ -2538,14 +2538,17 @@ Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 7
 - Vercel's PR preview deployment is **BLOCKED** by the Vercel project deployment state. It is a preview from the performance branch, not the scheduled task runner; the Vercel production branch was not changed by merging into `runner`.
 - PR #16 was closed as superseded because all its successful-fetch journal and fail-closed persistence changes are included in merged PR #17.
 
-### First live canary still pending
+### Verification and next live canary
 
-At the time of this note, Census Run #33 / [46224684558](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46224684558) is finalizing. The immediately preceding enrichment Run #314 completed on the old runner SHA. No enrichment worker has yet been observed pinning `94f36d9f7e5202c3d8b015a94fff69a79d8850a0`.
+- PR #17 merged by the ordinary GitHub merge endpoint at source runner SHA **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. The merged tree is identical to the candidate tree that passed validation.
+- [Pre-merge exact-tree Run #9](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225047273) and [post-merge exact-SHA Run #10](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225174370) both passed compileall, **59 unit/SQLite tests**, and the four-disposable-PostgreSQL-16-shard integration. Run #10 explicitly pinned the merged SHA.
+- [Post-merge public-runner validation Run #126](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225212565) also passed all eight jobs: source PR validation, merged runner scheduled-writer check, secrets/Neon read access, workflow YAML, merged-main source writer, Altare migrations, SP token, and production gateway/login.
+- The enrichment workflow now explicitly passes `--write-batch-size 25` (task commit `5fa811cf80a800649c7fb2898515e2f6c49c818a`). The source runner branch is confirmed at the merged SHA.
+- Native source-repository checks still sometimes fail before runner allocation (`runner_id=0`, no steps/logs). The `runner` branch has no protection or required-check contexts, so these were non-required infrastructure failures; normal merge was used only after exact-head independent validation passed.
+- PR #16 is closed as superseded; all of its successful-fetch cooldown and fail-closed journal/cursor code was integrated into PR #17.
 
-Do not call the optimization live-verified until the first post-merge Enrich run:
-1. prepare and all five worker logs pin the new runner SHA;
-2. worker summaries include DB flush counts and cumulative persistence seconds;
-3. `:ok` journal outcomes are committed and the 24h eligibility gate works on a later visit;
-4. all profile/snapshot counts remain coherent, Discord report counts are reasonable and all webhook deliveries return HTTP 2xx.
+Census #33 / [46224684558](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46224684558) completed successfully at 04:32:04Z: 36,499 new player rows, total **3,676,255**, maximum ID **3,889,312**, next overlapping census cursor **3,887,312**. Its completion controller #415 / [46225229280](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225229280) completed successfully but did not dispatch enrichment because the next reserved census slot at :47 UTC is within the protected 15-minute margin. The five-minute controller fallback owns the next attempt; do not manually dispatch or overlap writers.
 
-The current `ENRICH_PROGRESS.json` remains controller-owned and was last updated through Run #314 (last run ID `46223836194`). Do not overwrite it while Census #33 or a continuation controller/writer is active. No Neon SQL table reads were run during the active Census writer. The full refresh remains incomplete; all five cycles must still pass the current max ID, wrap below the initial boundary and return through it before acceptance.
+Structured enrichment progress remains through Run #314 / `46223836194` (`total_runs_observed=299`), with worker cursor ends **851605 / 846361 / 840757 / 844568 / 841829**. All five cycles remain `wrapped=false` / `completed=false`. Run #314 used the old runner; the first live worker canary on `94f36d9f7e5202c3d8b015a94fff69a79d8850a0` is still pending.
+
+Do not claim a measured speedup until the first post-merge Enrich run pins the new SHA in prepare and all five workers, logs 25-profile DB flush count/cumulative persistence seconds, shows successful journal persistence and correct profile/snapshot totals, and delivers all five Discord notifications with HTTP 2xx. No Neon table reconciliation is allowed while a writer/controller is active. The full initial refresh is still incomplete.
