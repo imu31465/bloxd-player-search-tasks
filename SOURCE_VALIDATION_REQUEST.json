@@ -1,7 +1,7 @@
 {
-  "source_sha": "a34a011464233785f138b9a8e0347d4f635c9748",
+  "source_sha": "94f36d9f7e5202c3d8b015a94fff69a79d8850a0",
   "pull_request": 17,
-  "purpose": "Validate combined PR17: batched shard profile/snapshot writes plus successful-fetch journal cooldown and fail-closed cursor/journal persistence",
-  "created_at": "2026-11-29T04:28:00Z",
-  "note": "Validate exact combined PR17 head. Run compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shards. Verify successful :ok, :err and :gone journal outcomes remain on shard01 and that batched profile + snapshot writes are atomic per shard. Never connect to production Neon."
+  "purpose": "Post-merge exact-runner verification for batched profile/snapshot persistence and successful-fetch journal cooldown",
+  "created_at": "2026-11-29T04:32:00Z",
+  "note": "Validate the exact merged runner SHA. Confirm compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shards on the exact deployed commit. Production Neon must not be touched."
 }
