@@ -2518,26 +2518,34 @@ Continuation controller #377 / [46155172417](https://github.com/imu31465/bloxd-p
 
 Run #290 cursor ends (workers 0–4) are **803080 / 799836 / 794052 / 799353 / 795769**. All five cycles are still `wrapped=false` / `completed=false`. The full refresh remains incomplete; all cursors remain far below the latest known dataset maximum **3,509,345** from Census #23. PR #16's successful-fetch `:ok` cooldown is still not deployed because the private source repository's required native test job still fails before runner allocation; see the exact-head blocker section above.
 
-## Enrichment persistence batching proposal — PR #17 — 2026-11-29 UTC
+## Enrichment batching + successful-fetch journal deployed — PR #17 — 2026-11-29 UTC
 
-This is a **proposed, not-yet-deployed** optimization for the first full-profile refresh. Production remains on runner SHA `1e5975e1e723607fb69667cde82e350444bd08b5`; the PR branch has not been merged and no production job has loaded it.
+[PR #17](https://github.com/imu31465/bloxd-player-search/pull/17) was merged into the private source `runner` branch at **`94f36d9f7e5202c3d8b015a94fff69a79d8850a0`**. This is now the source revision that the next scheduled enrichment run will pin. The merge commit's Git tree `3cdef8820bb35d57b4fda6e9cde28c9c20c06ed8` is identical to the independently tested PR head tree, so the tested source code is exactly the merged source code.
 
-### Measured bottleneck in the current source
+### What is now in the runner
 
-The current successful-profile path calls the player upsert and snapshot writer separately for each fetched player. Each path opens its own physical-shard session and commits independently. At 400 successful profiles per worker, this can mean up to approximately **800 player/snapshot commits per worker** (actual snapshot inserts may be lower when no tracked field changed).
+- Enrichment buffers **25 successful profiles** and persists them per physical shard in one transaction per flush. Player upserts and changed snapshots share the transaction; latest snapshot lookup and 12-row retention are batched.
+- For a worker fetching 400 profiles, the previous path could make up to about 800 individual player/snapshot commits. The new upper-bound estimate is 16 flushes × 4 physical-shard commits = **64 commits** (up to ~92% fewer commits). This is transaction-count arithmetic, not a measured wall-clock speedup.
+- Full-profile fetches now queue and persist **`:ok`**, **`:err`**, and **`:gone`** attempt journal outcomes on the control shard. Success cooldown is 24 hours; error/missing cooldown is 10 minutes. Journal and cursor commits return success/failure; a failed required write aborts the run without advancing the cursor.
+- The manual social sweep also fails closed if its journal/cursor transaction fails.
+- API workload is unchanged: **5 workers**, `--sleep 0.7`, `--fetch-cap 400`. The workflow now passes `--write-batch-size 25` explicitly. No request-rate or concurrency increase was made.
 
-### Proposed change
+### Validation and rollout
 
-[PR #17 — Batch full-profile shard writes](https://github.com/imu31465/bloxd-player-search/pull/17), exact head `614c66bdb5ae5d93ff583dfb2462605b389b314f`, buffers 25 successful profile records and persists them in one transaction per physical shard per flush. Player upserts and changed snapshots share the transaction; latest snapshots are looked up as a batch, and the 12-row history retention is applied as a batch. Every buffer is flushed before cursor persistence. A failed shard transaction rolls back that shard's player+snapshot writes and the run fails before moving the cursor.
+- [Candidate Run #9](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225047273) tested exact PR head `a34a011464233785f138b9a8e0347d4f635c9748`: compileall passed, **59 unit/SQLite tests passed**, and the four disposable PostgreSQL 16 shard integration passed.
+- The merged commit has the identical source tree. [Post-merge exact-SHA Run #10](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46225174370) is running validation against exact merged SHA `94f36d9f7e5202c3d8b015a94fff69a79d8850a0`.
+- Native source `Neon sharding tests` jobs still fail before runner allocation (`runner_id=0`, no steps/logs). The runner branch API confirms `protected=false`, no required status-check contexts and enforcement off; these are non-required infrastructure failures, not failed code tests. No admin bypass or force merge was used.
+- Vercel's PR preview deployment is **BLOCKED** by the Vercel project deployment state. It is a preview from the performance branch, not the scheduled task runner; the Vercel production branch was not changed by merging into `runner`.
+- PR #16 was closed as superseded because all its successful-fetch journal and fail-closed persistence changes are included in merged PR #17.
 
-For a 400-profile worker, the current upper-bound estimate of 800 commits becomes at most 16 flushes × 4 shard commits = **64 commits**, a reduction of up to about **92% in transaction count**. This is an arithmetic estimate, not a demonstrated wall-clock speedup; the candidate adds a DB flush count and cumulative persistence-time metric to each worker summary so the canary can measure the actual gain.
+### First live canary still pending
 
-The change deliberately leaves the external API workload unchanged: five workers, `--sleep 0.7`, `--fetch-cap 400`, and existing re-mint/WAF handling. It does not increase request concurrency, reduce API pacing, alter cursors, or change the Neon plan.
+At the time of this note, Census Run #33 / [46224684558](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46224684558) is finalizing. The immediately preceding enrichment Run #314 completed on the old runner SHA. No enrichment worker has yet been observed pinning `94f36d9f7e5202c3d8b015a94fff69a79d8850a0`.
 
-### Exact-head validation and blocker
+Do not call the optimization live-verified until the first post-merge Enrich run:
+1. prepare and all five worker logs pin the new runner SHA;
+2. worker summaries include DB flush counts and cumulative persistence seconds;
+3. `:ok` journal outcomes are committed and the 24h eligibility gate works on a later visit;
+4. all profile/snapshot counts remain coherent, Discord report counts are reasonable and all webhook deliveries return HTTP 2xx.
 
-- [Candidate validation Run #8](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46219556534) fetched exact head `614c66bdb5ae5d93ff583dfb2462605b389b314f`, compiled successfully, passed all **55 unit/SQLite tests**, and passed the **four-disposable-PostgreSQL-16-shard** writer integration.
-- [Native source check Run #73](https://github.com/imu31465/bloxd-player-search/actions/runs/46219553766) failed before a runner was allocated: job `141211006915` had `runner_id=0`, no runner name, `steps=[]`, and no log URL. This is an infrastructure-side pre-execution failure, not candidate test output.
-- The blocker is documented in [PR #17](https://github.com/imu31465/bloxd-player-search/pull/17). The PR remains open and unmerged; required checks are not bypassed.
-
-No production database writes, Neon setting changes, or workflow dispatches were made for this proposal. Deploy only after native required checks are green; then compare identical live worker metrics before considering any change to the external API pacing.
+The current `ENRICH_PROGRESS.json` remains controller-owned and was last updated through Run #314 (last run ID `46223836194`). Do not overwrite it while Census #33 or a continuation controller/writer is active. No Neon SQL table reads were run during the active Census writer. The full refresh remains incomplete; all five cycles must still pass the current max ID, wrap below the initial boundary and return through it before acceptance.
