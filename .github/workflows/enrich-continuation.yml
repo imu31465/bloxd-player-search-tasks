@@ -236,6 +236,8 @@ jobs:
           data = json.loads(Path("/tmp/enrich-run-logs/jobs.json").read_text(encoding="utf-8"))
           progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
           worker_count = int(progress.get("worker_count", 5))
+          completed = set(progress.get("completed_shards", []))
+          expected_workers = set(range(worker_count)) - completed
           jobs = data.get("jobs", [])
           gates = [job for job in jobs if job.get("name") == "cutover-gate"]
           workers = {}
@@ -243,14 +245,15 @@ jobs:
               match = re.fullmatch(r"drip \\((\\d+)\\)", job.get("name", ""))
               if match:
                   shard = int(match.group(1))
-                  if shard < worker_count:
+                  if shard in expected_workers:
                       workers[shard] = job["id"]
-          if len(gates) != 1 or set(workers) != set(range(worker_count)):
+          if len(gates) != 1 or set(workers) != expected_workers:
               raise SystemExit(
-                  f"workflow run is missing the expected gate or {worker_count} worker jobs"
+                  f"workflow run is missing the expected gate or active worker jobs; "
+                  f"expected={sorted(expected_workers)}, found={sorted(workers)}"
               )
           print("gate.txt " + str(gates[0]["id"]))
-          for shard in range(worker_count):
+          for shard in sorted(expected_workers):
               print(f"drip-{shard}.txt {workers[shard]}")
           PY
 
@@ -639,6 +642,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -674,11 +678,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
         run: |
           # Process the next saved cursor/log result before starting another
           # enrichment writer. This closes the event-delivery race where a
           # controller starts before a just-completed run appears in Actions.
-          gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-continuation.yml/dispatches" -f ref=main
+          gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-continuation.yml/dispatches" -f ref="${REF}"
 
       - name: Recover overdue census before another enrichment writer
         id: census-recovery
@@ -702,7 +707,7 @@ jobs:
           echo "due=${due}" >> "$GITHUB_OUTPUT"
           if [[ "${due}" == "true" ]]; then
             gh api --method POST "repos/${REPOSITORY}/actions/workflows/census.yml/dispatches" \
-              -f ref=main -f 'inputs[window]=0'
+              -f ref="${REF}" -f 'inputs[window]=0'
             echo "dispatched=true" >> "$GITHUB_OUTPUT"
           else
             echo "dispatched=false" >> "$GITHUB_OUTPUT"
@@ -804,5 +809,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
         run: |
-          gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich.yml/dispatches" -f ref=main -f inputs[continue_chain]=true
+          gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich.yml/dispatches" -f ref="${REF}" -f inputs[continue_chain]=true
