@@ -731,6 +731,7 @@ jobs:
             -o /tmp/partition-active-runs.json
           python3 - <<'PY' > /tmp/partition-migration-result.txt
           import json
+          import os
           import subprocess
           import sys
           from datetime import datetime, timedelta, timezone
