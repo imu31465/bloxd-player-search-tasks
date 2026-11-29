@@ -2222,7 +2222,7 @@ All five worker cycles remain `wrapped=false` / `completed=false`. The last inde
 
 
 
-## Runs #276–#278 and profile-fetch journal correction — 2026-11-28
+## Historical Runs #276–#278 and profile-fetch journal discovery — 2026-11-28 (resolved by PR #17 on 2026-11-29)
 
 Runs #276 / [46128617736](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46128617736), #277 / [46129396193](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46129396193), and #278 / [46130308404](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46130308404) all completed successfully. Each passed cutover, prepare, five workers, and notify-controller. The prepare and worker jobs used source runner SHA `e615eb86c7e83935dc86dba30018141cbc819889` and arguments `--limit 1000 --sleep 0.7 --fetch-cap 400`; no legacy probe flags or probe429 stage appeared.
 
@@ -2235,7 +2235,7 @@ Worker cursor ends (workers 0–4):
 
 Run #278's exact worker results are in its Actions logs. Controller #354 / [46130272940](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46130272940) is at the protected census/sweep writer-window guard, and controller #356 / [46131143231](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46131143231) is pending behind it. ENRICH_PROGRESS remains controller-owned at Run #277 / `last_run_id=46129396193`, `total_runs_observed=262`; its latest worker cursors match Run #277 above. Do not edit that file or query Neon while either controller remains active. The most recent all-four-shard database reconciliation remains the post-Run #274 checkpoint; no reconciliation was performed after #274 because a writer/controller was active. All five cycles remain `wrapped=false` and `completed=false`.
 
-### Newly confirmed source correctness defect — successful journal outcomes
+### Historical source correctness finding — successful journal outcomes (resolved by PR #17)
 
 Reviewing the exact live source runner uncovered that `tools/enrich_profiles.py` writes `:err` and `:gone` attempt-journal outcomes but does not write `:ok` after successful full-profile fetches. Eligibility is journal-only, so the promised 24-hour success cooldown is not actually established for successful enrich fetches. The first cursor wrap could therefore re-fetch successful profiles. The current cursors have not reached the wrap boundary yet; this must be fixed before the first wrap.
 
@@ -2245,7 +2245,7 @@ PR #16, [Persist successful full-profile fetch journal outcomes](https://github.
 - keep malformed profile responses pending as retryable errors;
 - test the control-shard journal transaction and four-shard PostgreSQL behavior.
 
-The latest PR head `a711f6fced9d1e7b3fa34d9181c57d9214dae3f3` passed exact-head candidate validation Run #3 / [46131853522](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46131853522): compileall, **59 unit/SQLite tests**, and the four-disposable-PostgreSQL-shard writer integration (including bulk journal writes confined to shard01) all passed. The repository-native `Neon sharding tests` PR check failed on all three attempts (the original pull-request run and two targeted retries). The latest job has `steps=null`, `logs_url=null`, and its log download returns BlobNotFound, so no test step ran. The independent exact-head candidate workflow is green, but PR #16 remains open/unmerged until the native check becomes green; no check bypass is authorized.
+At the 2026-11-28 checkpoint, candidate PR #16 head `a711f6fced9d1e7b3fa34d9181c57d9214dae3f3` passed exact-head public validation Run #3 / [46131853522](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46131853522): compileall, **59 unit/SQLite tests**, and four-disposable-PostgreSQL-shard writer integration. Native private-source attempts failed before any test step (`steps=null`, `logs_url=null`); no assertion ran. At that time PR #16 was open and no bypass was used. This blocker was superseded on 2026-11-29 when PR #17 integrated the same runtime changes, passed exact-head public validation and merged normally.
 
 No production Neon rows, player snapshots, player IDs, or secrets were changed or published by this fix or its validation.
 
@@ -2260,13 +2260,13 @@ Workflow update commit: `fb31a1bcf61f9296b174ec6a767244bc23fcf3a0`. It queued co
 The completed #354 logs are now available and confirm the guard was operating normally, not hung: it observed the #278 enrich writer as active through 09:34:47Z, then waited because the next reserved census slot was within 15 minutes, and after 09:47Z it correctly applied the 15-minute delayed-census arrival grace. The guarded recovery cancelled #354 at 09:57:18Z (after 9.6 minutes of that grace), while no writer was active, and pending replacement #357 immediately took over with the same guard. The 10-second connect / 30-second API timeout remains defense-in-depth, not a fix for a proven curl hang.
 
 
-## PR #16 latest validation — head e7a41bcb — 2026-11-28 UTC
+## Historical PR #16 validation — head e7a41bcb — 2026-11-28 UTC (superseded by PR #17)
 
 PR #16 / [Persist successful full-profile fetch journal outcomes](https://github.com/imu31465/bloxd-player-search/pull/16) has advanced to exact head `e7a41bcb9d8bc1d3a1f851614522b57a2ddf2c0d`, based directly on current runner `5ecd484fd0ae1524992dead43fba99b629165c12` (ahead6/behind0). Along with batch-persisting enrich :ok/:err/:gone outcomes and failing closed before cursor advancement, this head also makes manual social-sweep workers fail closed if their batched attempt journal + cursor write cannot be committed.
 
 Exact-head validation Run #4 / [46132590203](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46132590203) pinned that exact SHA and passed compileall, all **59 unit/SQLite tests**, and the disposable four-shard PostgreSQL writer integration. The PostgreSQL test asserts the new bulk attempt journal rows remain exclusively on the shard01 control database. No production data changed.
 
-The native source-repository `Neon sharding tests` check for this latest head is Run [46132581787](https://github.com/imu31465/bloxd-player-search/actions/runs/46132581787). Both attempt 1 and targeted retry attempt 2 failed with `steps=null`, `logs_url=null`, and no downloadable job log. This repeats the same native runner-allocation failure documented above; PR #16 remains open/unmerged until its native required check is green. No check bypass or manual merge is permitted.
+At that historical checkpoint, the native source-repository `Neon sharding tests` check Run [46132581787](https://github.com/imu31465/bloxd-player-search/actions/runs/46132581787) failed before runner allocation (`steps=null`, `logs_url=null`). PR #16 was open then; the native workflow was later confirmed non-required because the runner branch had no required status contexts. PR #16 was closed as superseded by merged PR #17 on 2026-11-29. No required-check bypass was used.
 
 
 
@@ -2277,7 +2277,7 @@ Controller #357 / [46132428009](https://github.com/imu31465/bloxd-player-search-
 The controller-owned `ENRICH_PROGRESS.json` now records `last_run_id=46130308404` (Run #278), `total_runs_observed=263`, and worker cursor ends **780790 / 775826 / 770047 / 775333 / 771744** (workers 0–4). All worker cycles remain `wrapped=false` and `completed=false`. Run #279 remains active; Neon reconciliation must wait for its completion and a no-controller/no-writer interval. The latest all-shard database checkpoint remains post-Run #274.
 
 
-## Verified Runs #279–#281 and PR #16 native-check retry — 2026-11-28 UTC
+## Historical Runs #279–#281 and PR #16 native-check retry — 2026-11-28 UTC (superseded by PR #17)
 
 Runs [#279](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46133286092), [#280](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46134102423), and [#281](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46135031369) all completed with successful cutover gate, prepare, all five workers, and notify-controller. Every prepare and worker log pinned runner SHA `5ecd484fd0ae1524992dead43bfa99b629165c12`; every worker used `--limit 1000 --sleep 0.7 --fetch-cap 400`. No old probe flags or probe429 appeared.
 
@@ -2290,7 +2290,7 @@ Worker cursor ends (workers0..4):
 
 Controller #360 / [46135867958](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46135867958) completed its protected wait and dispatched Run #282 / [46137975925](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46137975925) at 11:02:34Z. At the latest observation Run282 is **queued**, not yet running; no manual dispatch was made. The controller-owned progress file is current through Run281: `last_run_id=46135031369`, `total_runs_observed=266`, cursors 785070/781826/776047/781333/777754. The cursor for worker0 is the held HTTP502 ID. Do not read Neon or write controller-managed progress while Run282 is queued/active.
 
-PR #16 / [Persist successful full-profile fetch journal outcomes](https://github.com/imu31465/bloxd-player-search/pull/16) remains open and unmerged at exact head `e7a41bcb9d8bc1d3a1f851614522b57a2ddf2c0d`. Exact-head candidate validation Run #4 / [46132590203](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46132590203) passed compileall, 59 unit/SQLite tests, and disposable PostgreSQL 16 four-shard writer integration with control-shard-only journal assertions. The native source-repository required `tests` check / [46132581787](https://github.com/imu31465/bloxd-player-search/actions/runs/46132581787) was retried to attempt3 and failed again before a runner or step was allocated (`steps=null`, `logs_url=null`; latest job 140957136546). This is the same reproducible GitHub Actions runner-allocation blocker; no test assertion ran. PR comment 7238288403 records the evidence. No required-check bypass or manual merge was performed.
+Historical state at the 2026-11-28 checkpoint: PR #16 / [Persist successful full-profile fetch journal outcomes](https://github.com/imu31465/bloxd-player-search/pull/16) was open at exact head `e7a41bcb9d8bc1d3a1f851614522b57a2ddf2c0d`. Exact-head public validation Run #4 / [46132590203](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46132590203) passed compileall, 59 unit/SQLite tests and disposable four-shard PostgreSQL integration. Native source runner allocation failed before tests on Run [46132581787](https://github.com/imu31465/bloxd-player-search/actions/runs/46132581787); no assertion ran. This candidate was superseded by the combined PR #17, merged on 2026-11-29 after successful exact-head public validation. PR #16 was closed (not merged); no check bypass was used.
 
 Important live-code limitation: PR #16 is not merged, so current production runner `5ecd484fd0ae1524992dead43bfa99b629165c12` still lacks the new batched successful `:ok` journal persistence and the fail-closed write checks. The fix is validated in an isolated exact-head runner, but must not be treated as deployed until the native check is green and the PR is merged. Keep the continuation guarded; after the PR can be merged, run exact-head production validation and verify successful journal rows on the live shards before relying on 24-hour cooldown across a wrap.
 
@@ -2314,7 +2314,7 @@ Controller #362 / [46138889169](https://github.com/imu31465/bloxd-player-search-
 
 The controller updated `ENRICH_PROGRESS.json` to `last_run_id=46137975925`, `total_runs_observed=267`; worker cursor ends are **787070 / 783826 / 778047 / 783338 / 779754** (workers0–4). Pending is **600 / 600 / 600 / 599 / 600**. All five cycles remain `wrapped=false` and `completed=false`. The note still needs a full four-shard read-only reconciliation after a genuine no-writer/no-controller window.
 
-## PR #16 deployment blocker remains
+## Historical PR #16 deployment blocker — superseded by PR #17
 
 PR #16 / [Persist successful full-profile fetch journal outcomes](https://github.com/imu31465/bloxd-player-search/pull/16) remains open/unmerged at exact head `e7a41bcb9d8bc1d3a1f851614522b57a2ddf2c0d`. Exact-head candidate validation Run #4 / [46132590203](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46132590203) passed compileall, all 59 unit/SQLite tests, and disposable four-shard PostgreSQL writer integration. Native source `Neon sharding tests` Run [46132581787](https://github.com/imu31465/bloxd-player-search/actions/runs/46132581787) attempt3 failed before any runner or step was allocated (`steps=null`, `logs_url=null`, job 140957136546). PR comment 7238288403 records this repeatable runner-allocation failure and the exact-head validation. No required-check bypass or manual merge was performed.
 
@@ -2329,7 +2329,7 @@ Fixed .github/workflows/source-pr-validation.yml to use git fetch --unshallow or
 
 Validation Run [#121 / 46139149347](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46139149347), on task main commit 7b9392389dbc30ecfbadbaf1876c7669f6bf0770, passed all eight jobs. The scheduled runner validation pinned exact current source 5ecd484fd0ae1524992dead43bfa99b629165c12, confirmed full-profile journal-only fetching and Discord-report behavior, passed all 55 unit/SQLite tests and four-shard disposable PostgreSQL integration. Main source validation (37 tests), Altare PostgreSQL migration suite, current Bloxd token, scheduled-runner secret/Neon access, gateway/login, and workflow YAML validation also passed.
 
-This fixes task-repository validation only; it does not change the private production runner branch or PR #16. PR #16's native source-repository tests check still has its independent attempt-3 runner-allocation failure (no steps/logs), while its exact-head public-runner validation is green. PR #16 remains open/unmerged and successful :ok attempt-journal persistence is not yet deployed.
+Historical note from the 2026-11-28 task-validation checkpoint: that workflow fix changed only task-repository validation, not the private source runner. PR #16 was still open then. Its intended runtime changes were subsequently incorporated into PR #17, which merged on 2026-11-29; see the current operational checkpoint at the top of this README.
 
 
 ## Census recovery and four-shard reconciliation — Run #22 — 2026-11-28 UTC
@@ -2361,7 +2361,7 @@ PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) is now at head
 
 Exact-head candidate validation Run [#5 / 46139548311](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46139548311) fetched and verified that exact SHA, passed compileall, all **59 unit/SQLite tests**, and disposable PostgreSQL four-shard writer integration (including control-shard-only attempt-journal writes).
 
-The source-repository native `Neon sharding tests` check Run [#70 / 46139530862](https://github.com/imu31465/bloxd-player-search/actions/runs/46139530862) failed twice before runner allocation. The targeted retry also has `steps=null` and `logs_url=null`; no native test step ran. Switching from `ubuntu-latest` to `ubuntu-24.04` did not resolve the allocation problem. The planner recorded this exact evidence in PR comment [7238529411](https://github.com/imu31465/bloxd-player-search/pull/16#issuecomment-7238529411). PR #16 remains open and unmerged; no failing-check bypass or manual merge was made. Its successful-fetch `:ok` attempt-journal/cooldown fix is independently validated but is **not yet deployed** to production runner.
+Historical evidence at the 2026-11-28 checkpoint: the native source-repository `Neon sharding tests` check Run [#70 / 46139530862](https://github.com/imu31465/bloxd-player-search/actions/runs/46139530862) failed before runner allocation (`steps=null`, `logs_url=null`). Switching to Ubuntu 24.04 did not fix the allocation failure. PR comment [7238529411](https://github.com/imu31465/bloxd-player-search/pull/16#issuecomment-7238529411) records that observation. PR #16 was later closed as superseded by PR #17, whose changes are merged and live-verified.
 
 
 ## Post-census enrichment resume — Controller #363 — 2026-11-28 UTC
@@ -2405,7 +2405,7 @@ PR [#16](https://github.com/imu31465/bloxd-player-search/pull/16) remains open/u
 
 The source repository's required native `Neon sharding tests` Run #70 / [46139530862](https://github.com/imu31465/bloxd-player-search/actions/runs/46139530862), attempt 3, again failed before a runner or test step was allocated: latest job `runner_id=0`, empty runner name, `steps=[]`, and `logs_url=null`. Pinning the workflow to Ubuntu 24.04 did not fix runner allocation. PR comment [7239849165](https://github.com/imu31465/bloxd-player-search/pull/16#issuecomment-7239849165) records the exact evidence. No required-check bypass or manual merge was made.
 
-The production runner therefore still lacks the PR16 successful `:ok` journal persistence. Do not state that the 24-hour successful-fetch cooldown is active until PR16's native required check is green and the change is merged.
+Historical statement as of 2026-11-28: the then-production runner lacked PR #16's successful `:ok` writes. This changed when PR #17 merged on 2026-11-29; its 24-hour success cooldown and 10-minute error/gone cooldown are now deployed and were confirmed by live canaries #315–#321.
 
 
 ### Historical private-repository Actions runner-allocation issue — PR #16 superseded
