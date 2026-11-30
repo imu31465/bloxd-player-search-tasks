@@ -1,64 +1,13 @@
 {
-  "status": "running",
+  "status": "paused",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
-  "total_runs_observed": 360,
+  "total_runs_observed": 361,
   "completed_shards": [],
-  "last_run_id": 46327997763,
-  "last_seen_at": "2026-11-30T00:24:52.268749+00:00",
-  "latest_workers": {
-    "0": {
-      "cursor_start": 970740,
-      "cursor_end": 972740,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-30T00:24:11.0696035Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 games 18 name 32), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 970740->972740 · 351s · DB 16 batch(es) / 32.2s · ABORTED (fetch cap 400 reached) [mode=cursor shard=0/5]",
-      "retry_count": 0
-    },
-    "1": {
-      "cursor_start": 966956,
-      "cursor_end": 968956,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-30T00:24:01.7188847Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 24 games 11), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 966956->968956 · 340s · DB 16 batch(es) / 32.2s · ABORTED (fetch cap 400 reached) [mode=cursor shard=1/5]",
-      "retry_count": 0
-    },
-    "2": {
-      "cursor_start": 961352,
-      "cursor_end": 963352,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-30T00:24:00.9152090Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 name 32 games 12), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 961352->963352 · 349s · DB 16 batch(es) / 28.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=2/5]",
-      "retry_count": 0
-    },
-    "3": {
-      "cursor_start": 965173,
-      "cursor_end": 967173,
-      "err": 0,
-      "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-30T00:24:06.1431935Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 20 games 13), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 965173->967173 · 353s · DB 16 batch(es) / 33.2s · ABORTED (fetch cap 400 reached) [mode=cursor shard=3/5]",
-      "retry_count": 0
-    },
-    "4": {
-      "cursor_start": 961799,
-      "cursor_end": 963804,
-      "err": 0,
-      "probe429": 0,
-      "pending": 599,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-11-30T00:24:09.6246954Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 name 27 games 8), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 961799->963804 · 345s · DB 16 batch(es) / 25.7s · ABORTED (fetch cap 400 reached) [mode=cursor shard=4/5]",
-      "retry_count": 0
-    }
-  },
-  "last_pause_reason": null,
+  "last_run_id": 46332462149,
+  "last_seen_at": "2026-11-30T01:10:31.579668+00:00",
+  "latest_workers": {},
+  "last_pause_reason": "missing-or-ambiguous-summary-0",
   "note": "Latest independently verified checkpoint: Run #248 /46095308447 completed successfully at 2026-11-28T02:02:24Z. Cutover, prepare, all five workers, and notify-controller passed. Prepare and every worker pinned exact current runner SHA e615eb86c7e83935dc86dba30018141cbc819889. Runner changes after e8cb550ec77dcb9b41f99dee20646e85f12b37fa are README_SYSTEMS.md only; runtime diff is empty. Exact task invocation: --limit1000 --sleep0.7 --fetch-cap400, no probe arguments.\n\nWorker totals: all five fetched/changed/snapshots 400 each; gone0, errors0, skipped0, pending600 each. w0 colour400 cosmetics360 name15 games4 report400/70355 bytes cursor721515->723515 HTTP200; w1 colour400 cosmetics345 name5 games2 report400/65274 cursor715556->717556 HTTP200; w2 colour400 cosmetics353 name6 games8 report400/69277 cursor712162->714162 HTTP200; w3 colour400 cosmetics348 name6 games2 report400/64931 cursor715203->717203 HTTP200; w4 colour400 cosmetics362 name7 games9 report400/70363 cursor712599->714604 HTTP200. Run totals: 2000 fetched,2000 changed/snapshots,gone0,errors0,skipped0,pending3000; colour2000,cosmetics1768,name39,games25; report rows2000, attachment bytes340200; all 5 Discord deliveries HTTP200.\n\nFour-shard read-only reconciliation after Run248: shard01 players809069/snapshots179006/empty634536/nonempty174533/max3395343/orphan0; shard02 808533/178971/634138/174395/3395345/0; shard03 808702/179079/634215/174487/3395311/0; shard04 808831/178985/634443/174388/3395327/0. Totals players3235135,snapshots716041,empty cosmetics2537332,nonempty697803,max player ID3395345,orphan snapshots0. Persisted shard01 cursors match run logs exactly: 723515/717556/714162/717203/714604.\n\nInclusive forward scan id>=worker cursor, partitioned by id%5, total2522483 rows; worker split 503430/504437/504983/504306/505327. All forward rows have empty cosmetics; no populated-cosmetics rows ahead. There are zero orphan snapshots.\n\nError-journal audit after Run248: 175 current bloxd_fetch :err markers; 168 have both later players.updated_at and a later profile snapshot; seven unresolved, all below initial boundary242336; zero unresolved above-boundary and zero missing player rows. The Run244 HTTP502 at player708594 is recovered: shard04 updated_at and latest snapshot both 2026-11-28T01:14:00.441506Z, later than the 2026-11-28T00:54:55.321691Z failure. Keep all individual player IDs private. The seven old low-boundary records still require normal journal-only retry after wraparound; historical A-gate classifications cannot exempt them.\n\nTask README commit 92dfb1fe0f2baf30e8b40ead134fe73aed84ea9a and Altare MIGRATION_STATUS commit bfe4b9031f12d303ba081902004c5891306ad673 record Run248 and this reconciliation. Current controller #320 /46096067319 has already committed last_run_id=46095308447,total_runs_observed=233 and is in the protected safe-writer wait. No writer was active during Neon reads. Do not manually dispatch; controller chain owns next run. All five cycles remain wrapped=false/completed=false.\n\nFull first refresh remains incomplete: 2522483 forward rows remain; each cursor must pass current max3395345, wrap below242336, then advance back through the boundary with zero pending/errors and all old retries verified. Final full-shard reconciliation, matching cursors, no active/queued writers, exact-head source validation and successful live Discord report delivery are required before completion.",
   "worker_cycles": {
     "0": {
