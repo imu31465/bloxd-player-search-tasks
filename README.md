@@ -2739,3 +2739,7 @@ Controller #517 / [46347754597](https://github.com/imu31465/bloxd-player-search-
 The private source runner HEAD is `8b554efb1500280dbab71d0f1779306e689e537b`. Compare from `c86171359a3b408dcf5544a8caa3cc284a5e7cab` shows only `tests/test_enrich_progress.py` changed: it adds regression tests for a possible 10-to-20 cursor refinement, without modifying runtime or enabling twenty workers. Production remains ten workers with cap400, sleep0.7 and batch25.
 
 Full initial refresh remains incomplete. The current latest finalized Census boundary remains #48 max ID4,459,311 until a later Census finalizes. Every cursor must pass the latest Census maximum, wrap below242,336, return through the boundary with no unresolved pending/errors, then pass final read-only four-shard Neon reconciliation and persisted cursor parity. No private Actions, paid runners or billing changes.
+
+### Documentation-only source HEAD follow-up — 2026-11-30
+
+After validation #138 pinned and passed exact source runner SHA `8b554efb1500280dbab71d0f1779306e689e537b`, the source `runner` branch advanced to `7160c8f9626d34ae7857e21a065e15d5d4d9f00c` through a documentation-only README_SYSTEMS.md cleanup. No runtime or test code changed in that latest commit. The next Enrich prepare job must pin this current runner HEAD and all ten workers must match it exactly.
