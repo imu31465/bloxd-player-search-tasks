@@ -659,6 +659,10 @@ jobs:
               "controller accepts worker indexes 0..9": 're.fullmatch(r"drip \\(([0-9])\\)"' in controller,
               "controller requires ten workers": "set(workers) != set(range(10))" in controller,
               "controller tracks ten cursor cycles": "active = sorted(set(range(10)) - completed)" in controller,
+              "controller parses ten-way summaries": 'f"[mode=cursor shard={shard}/10]" in line' in controller,
+              "controller does not retain five-way summary parser": 'f"[mode=cursor shard={shard}/5]" in line' not in controller,
+              "controller replays a parse-only paused run": "replay_parse_pause" in controller and '"${RUN_EVENT}" != "replay"' in controller,
+              "replayed run is not double-counted": 'if run_event != "replay":' in controller,
           }
           for name, passed in checks.items():
               print(f"{name}: {'OK' if passed else 'MISSING'}")
