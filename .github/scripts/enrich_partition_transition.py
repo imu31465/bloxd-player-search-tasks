@@ -378,7 +378,7 @@ def self_test() -> None:
         raise AssertionError("missing target cycle must fail closed")
 
     for bad_config in (
-        {**twenty_config, "worker_count": 30},
+        {**twenty_config, "worker_count": 15},
         {**twenty_config, "worker_count": 10},
         {**twenty_config, "cursor_namespace": "census_enrich_cursor_v2"},
     ):
