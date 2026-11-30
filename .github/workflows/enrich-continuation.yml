@@ -502,7 +502,7 @@ jobs:
               progress["status"] = "paused"
               progress["last_pause_reason"] = pause_reason
               dispatch = False
-          elif len(completed) == 5:
+          elif len(completed) == 10:
               # Worker summaries alone cannot satisfy final acceptance. This
               # controller has no all-shard Neon reconciliation, persisted-
               # cursor parity check, or timestamp/snapshot proof for every
