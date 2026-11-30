@@ -661,6 +661,7 @@ jobs:
               "controller tracks ten cursor cycles": "active = sorted(set(range(10)) - completed)" in controller,
               "controller parses ten-way summaries": 'f"[mode=cursor shard={shard}/10]" in line' in controller,
               "controller does not retain five-way summary parser": 'f"[mode=cursor shard={shard}/5]" in line' not in controller,
+              "controller requires all ten workers before final verification": "elif len(completed) == 10:" in controller and "elif len(completed) == 5:" not in controller,
               "controller replays a parse-only paused run": "replay_parse_pause" in controller and '"${RUN_EVENT}" != "replay"' in controller,
               "replayed run is not double-counted": 'if run_event != "replay":' in controller,
           }
