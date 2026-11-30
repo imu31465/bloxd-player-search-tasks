@@ -2623,19 +2623,44 @@ Controller #424 / [46234006832](https://github.com/imu31465/bloxd-player-search-
 - Full initial profile refresh remains incomplete. All five worker cycles are still unwrapped / incomplete. Every cursor must pass Census #36 maximum4,003,312, wrap below242,336, return through the original boundary with no unresolved pending/errors, and then pass final four-shard Neon reconciliation, persisted cursor parity and complete profile/snapshot acceptance.
 
  
-## 10-worker full-profile migration — merged; first production canary pending
+## 10-worker full-profile migration — canary #376 succeeded; #377 active
 
-The private cursor runtime and public task workflow are now both merged. The live Enrich matrix is configured for ten workers, but the first 10-worker execution has not started yet: old continuation controller #498 is still inside the protected Census arrival-grace wait. Do not manually dispatch or bypass the writer guard.
+Both production changes are merged and the first 10-worker canary has completed successfully.
 
-- Private source PR [#18](https://github.com/imu31465/bloxd-player-search/pull/18) merged to runner at exact SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25`. New cursor keys are `census_enrich_cursor_v2_0..9`; legacy `census_enrich_cursor_0..4` remain unchanged.
-- Task PR [#3](https://github.com/imu31465/bloxd-player-search-tasks/pull/3) merged at `57ec45fbb62a5d67dd9c580b7771b77fb7862912`. Enrich matrix is 0..9, max-parallel10; controller parses ten worker jobs and tracks ten cycles. The first run keeps cap400, sleep0.7 and DB batch25.
-- Public task validation [#132](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46330949164) passed all eight jobs at exact merge head, including the 10-worker workflow wiring guard, merged source writer tests, four disposable PostgreSQL shard validation, Altare, SP token, read-only Neon connection checks and gateway/login.
-- Public task validation [#133](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46331607178) also passed all eight jobs after adding a permanent source guard requiring the runner-side migration helpers `enrich_cursor_migration_source_key`, `validate_migration_cursor_value`, and `resolve_enrich_start_cursor`.
-- Source candidate validation [#23](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46330653385) passed the exact merged runner SHA: compileall, 73 unit/SQLite tests, 5→10 partition coverage and four disposable PostgreSQL16 shard integration.
-- Census #46 / [46328757098](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46328757098) completed successfully: found31,752, added30,147, total player rows **4,128,536**, max player ID **4,383,311**, next 2,000-ID overlap cursor **4,381,311**, elapsed381s, final notification HTTP204. This supersedes Census #36 maximum ID4,003,312.
-- Census #47 / [46331155321](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46331155321) completed successfully: found33,202, added32,487, total player rows **4,161,023**, max player ID **4,421,311**, next 2,000-ID overlap cursor **4,419,311**, elapsed408s, final notification HTTP204. This is the latest verified full-census frontier.
-- Last committed 5-worker progress checkpoint is Enrich #375 / `46327997763`: cursors **972740 / 968956 / 963352 / 967173 / 963804**, errors0, cycles still unwrapped/incomplete. These five cursor values are the migration sources; no manual edits have been made.
-- Old controller #498 / [46329450512](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46329450512) began on the previous controller version, recorded its input state, and is waiting through the Census #47 scheduled :47 UTC slot and 15-minute arrival grace. Controller events #499 (push) and #500 (workflow_dispatch) were superseded/cancelled as newer #501 (workflow_run) entered the single-pending concurrency group; these cancelled runs had no jobs and performed no DB writes. #501 / [46331882443](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46331882443) is the latest pending controller. #498 will dispatch from current main after the protected guard; do not manually dispatch.
-- Expected migration mapping: new partition i inherits old modulo-5 cursor i%5. The two children (i and i+5) then scan disjoint `id % 10` rows beyond the same next-unprocessed ID. Only new keys v2_0..9 are written. Missing or malformed source cursors fail closed. Keep old keys for rollback.
-- First 10-worker run is a monitored canary: verify exact source SHA, ten job logs, inherited cursor starts, snapshots, journal persistence, pending/error/gone, DB flushes and ten Discord HTTP200 notifications. The API concurrency doubles although per-worker pace/cap are unchanged; if any WAF420/429, token mint, Neon contention or cursor mismatch occurs, stop expansion and roll the task matrix/controller back to five without modifying either cursor namespace.
-- No private Actions, paid runners, billing changes or manual cursor changes. Full initial refresh remains incomplete: all ten cycles must pass Census #46 max ID4,383,311, wrap below242,336, revisit through the boundary with no unresolved work, then final read-only four-shard Neon reconciliation and cursor parity.
+- Private source PR [#18](https://github.com/imu31465/bloxd-player-search/pull/18) is merged to runner at exact SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25`. Task PR [#3](https://github.com/imu31465/bloxd-player-search-tasks/pull/3) is merged to task main. Production Enrich now runs partitions0..9 with cap400, sleep0.7 and DB batch25.
+- Exact runtime source validation #23 / [46330653385](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46330653385) passed 73 unit/SQLite tests and four disposable PostgreSQL16 shard integration, including 5→10 partition coverage. Task validations #132–#135 all passed eight jobs each; #135 additionally verifies `/10` summary parsing and parser-only replay protection.
+- Census #47 / [46331155321](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46331155321) is the latest full census: 4,161,023 total rows, maximum ID **4,421,311**, next overlapping cursor4,419,311, 32,487 additions, all four scans/finalizer successful and Discord HTTP204.
+
+### Initial 10-worker canary — Enrich #376
+
+[Run #376 / 46332462149](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46332462149) completed success: prepare pinned exact source SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25`; all ten workers cloned and resolved a live SP token; all ten jobs and notify-controller passed.
+
+| Worker | Inherited old cursor | New cursor end | Fetch / snapshots | Gone | Error | Pending | Duration | DB batches / persist |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 972740 (old0) | 976740 | 400 / 400 | 0 | 0 | 600 | 349s | 16 / 31.4s |
+| 1 | 968956 (old1) | 972961 | 400 / 400 | 0 | 0 | 600 | 349s | 16 / 29.3s |
+| 2 | 963352 (old2) | 967352 | 400 / 400 | 0 | 0 | 600 | 348s | 16 / 29.4s |
+| 3 | 967173 (old3) | 971183 | 400 / 400 | 1 | 0 | 599 | 345s | 16 / 8.4s |
+| 4 | 963804 (old4) | 967814 | 400 / 400 | 1 | 0 | 599 | 347s | 16 / 7.4s |
+| 5 | 972740 (old0) | 976755 | 400 / 400 | 0 | 0 | 600 | 343s | 16 / 27.1s |
+| 6 | 968956 (old1) | 972966 | 400 / 400 | 1 | 0 | 599 | 358s | 16 / 12.8s |
+| 7 | 963352 (old2) | 967357 | 400 / 400 | 0 | 0 | 600 | 350s | 16 / 12.8s |
+| 8 | 967173 (old3) | 971198 | 400 / 400 | 2 | 0 | 598 | 349s | 16 / 9.6s |
+| 9 | 963804 (old4) | 967829 | 400 / 400 | 2 | 0 | 598 | 357s | 16 / 15.1s |
+
+Totals: **4,000 fetched / changed / snapshots**, gone7, errors0, skipped0, pending5,993 at the intentional fetch cap, **4,007 journal outcomes**, **160 DB batches /183.3s persistence**, mean worker duration **349.5s**, 4,000 report rows / **867,489 attachment bytes**, and all ten Discord deliveries **HTTP200**. No HTTP420/429 or fetch/mint failures were found in the worker logs.
+
+The observed worker mean is close to the prior five-worker mean (~356s) while the batch contains 4,000 instead of2,000 profiles. This is one successful canary, not yet a long-term throughput guarantee; continue to compare actual start-to-start cadence, WAF behavior and Census growth before calling the scale-up permanently safe.
+
+### Controller parser repair and continuation
+
+The first post-run controller expected log suffix `/5` and therefore paused with `missing-or-ambiguous-summary-0` before recording any worker state. The worker run itself was successful; this was a controller-only parsing bug.
+
+- Controller fix commit `11d57dbc19637e267b0a0a1e6cb62cd741d2befa` changes the exact summary suffix to `/10` and adds a narrowly scoped replay only when the last recorded run succeeded, `latest_workers` is empty and the pause reason is a missing/ambiguous summary. Replay does not increment `total_runs_observed` twice.
+- Controller #504 / [46333549491](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46333549491) replayed #376 successfully. `ENRICH_PROGRESS.json` now has `last_run_id=46332462149`, status `running`, `total_runs_observed=361`, latest worker keys0..9 and cycle keys0..9; all ten cycles remain unwrapped/incomplete.
+- Public task validation #134 / [46333549557](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46333549557) passed for the parser change; validation #135 / [46333612780](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46333612780) passed all eight jobs with the added ten-way summary/replay guards.
+- Enrich #377 / [46333587120](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46333587120) was automatically dispatched from the recovered controller. It has the ten-worker matrix; prepare pinned the same source SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25`; all ten live SP-token steps have passed and all ten Drip steps are running. Its cursor starts must match #376's end cursors.
+
+New target keys `census_enrich_cursor_v2_0..9` are the active cursor namespace. Legacy `census_enrich_cursor_0..4` remain unchanged as migration sources/rollback state. Do not edit either key set manually, overlap writers or query production Neon while any writer/controller is active. No private Actions, paid runners or billing changes.
+
+Full initial refresh remains incomplete. All ten cycles must pass latest Census #47 maximum ID4,421,311, wrap below242,336, revisit through the boundary with no unresolved pending/errors, then pass final read-only four-shard Neon reconciliation and cursor parity.
