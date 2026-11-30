@@ -2625,11 +2625,11 @@ Controller #424 / [46234006832](https://github.com/imu31465/bloxd-player-search-
  
 ## 10-worker full-profile migration — prepared, not yet deployed
 
-The current production runner remains on five workers. The proposed 10-worker change is isolated in task branch `feat/enrich-10-worker-migration` and source PR [#18](https://github.com/imu31465/bloxd-player-search/pull/18).
+The current production task workflow remains on five workers. The cursor-migration runtime was merged to the private `runner` branch by source PR [#18](https://github.com/imu31465/bloxd-player-search/pull/18) at exact SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25`; it is backward compatible until the paired task PR [#3](https://github.com/imu31465/bloxd-player-search-tasks/pull/3) changes the live matrix.
 
-- Private-source cursor migration PR #18 proposes new control keys `census_enrich_cursor_v2_0..9`; it leaves legacy `census_enrich_cursor_0..4` untouched.
+- The merged private-source cursor migration adds new control keys `census_enrich_cursor_v2_0..9`; it leaves legacy `census_enrich_cursor_0..4` untouched.
 - New partitions 0 and 5 inherit legacy cursor 0; 1 and 6 inherit legacy cursor 1, etc. The target modulo-10 partitions are disjoint and together refine the old modulo-5 partition. Missing/invalid source cursor values fail closed.
-- Exact source head `bd0deeffd9efd21c2199a9d04c3e6a2b3b48f8e1` passed public candidate validation Run #21: compileall, 73 unit/SQLite tests and four disposable PostgreSQL 16 shards, including 5→10 partition coverage.
+- Exact prototype head `bd0deeffd9efd21c2199a9d04c3e6a2b3b48f8e1` passed public candidate validation Run #21, and exact merged runner head `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25` passed Run #23: compileall, 73 unit/SQLite tests and four disposable PostgreSQL 16 shards, including 5→10 partition coverage.
 - The task branch changes the Enrich matrix to ten workers and changes the controller's log parser / completion tracker to 0..9. It also adds an exact workflow guard to the regular public validation workflow.
 - The current production flow must remain five workers until both PRs are reviewed and merged as one cutover. The first 10-worker run must pin the merged source SHA and inherit the five legacy cursor values through the migration flags. The old cursor keys remain available for rollback.
 - Do not start the new matrix while any old Enrich/Census/Sweep writer or continuation controller is active/queued. Do not hand-edit `ENRICH_PROGRESS.json` or any Neon cursor. After cutover, inspect all ten inherited cursor starts, profile/journal/snapshot counts, pending/error/gone values, DB flushes, and Discord HTTP200 results.
