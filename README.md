@@ -2664,3 +2664,38 @@ The first post-run controller expected log suffix `/5` and therefore paused with
 New target keys `census_enrich_cursor_v2_0..9` are the active cursor namespace. Legacy `census_enrich_cursor_0..4` remain unchanged as migration sources/rollback state. Do not edit either key set manually, overlap writers or query production Neon while any writer/controller is active. No private Actions, paid runners or billing changes.
 
 Full initial refresh remains incomplete. All ten cycles must pass latest Census #47 maximum ID4,421,311, wrap below242,336, revisit through the boundary with no unresolved pending/errors, then pass final read-only four-shard Neon reconciliation and cursor parity.
+
+## Live production cutover follow-up — Enrich #382 and Census #48 — 2026-11-30
+
+Enrich #382 / [46340719601](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46340719601) is the latest independently audited ten-worker batch at this checkpoint. It completed successfully.
+
+- Prepare and all ten worker jobs pinned the same private source runner SHA: `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25`.
+- Every worker used `--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25`, namespace `census_enrich_cursor_v2`, and the explicit 5-to-10 migration source namespace.
+- Ten worker jobs all concluded success: **4,000 fetched/refreshed profiles, 4,000 snapshots, 5 gone, 0 fetch errors, 0 skipped, 5,995 pending** at the intended fetch cap. The journal persisted **4,005 outcomes**.
+- Persistence completed in **160 database batches**; aggregate recorded persistence time was **159.8 seconds**. Mean worker elapsed time was **347.8 seconds**.
+- All ten workers successfully captured and resolved a live SP token using the browser fallback, wrote journal outcomes, and sent player-change reports. All **10/10 Discord notifications returned HTTP 200**.
+- All ten worker logs were independently scanned. No HTTP 420/429, profile-fetch rejection, token-mint failure or traceback was present. The summary suffix `ABORTED (fetch cap 400 reached)` is the expected bounded stop after 400 successful fetches, not a failed Actions job.
+- New modulo-10 cursors advanced as follows:
+
+| Worker | Cursor start | Cursor end | Fetched | Gone | Errors | Pending | Elapsed |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 996,750 | 1,000,760 | 400 | 1 | 0 | 599 | 348s |
+| 1 | 992,961 | 996,961 | 400 | 0 | 0 | 600 | 350s |
+| 2 | 987,392 | 991,392 | 400 | 0 | 0 | 600 | 346s |
+| 3 | 991,223 | 995,223 | 400 | 0 | 0 | 600 | 345s |
+| 4 | 987,814 | 991,814 | 400 | 0 | 0 | 600 | 339s |
+| 5 | 996,805 | 1,000,815 | 400 | 1 | 0 | 599 | 350s |
+| 6 | 993,006 | 997,016 | 400 | 1 | 0 | 599 | 345s |
+| 7 | 987,387 | 991,397 | 400 | 1 | 0 | 599 | 357s |
+| 8 | 991,268 | 995,278 | 400 | 1 | 0 | 599 | 350s |
+| 9 | 987,839 | 991,839 | 400 | 0 | 0 | 600 | 348s |
+
+The latest committed `ENRICH_PROGRESS.json` has `last_run_id=46340719601`, `total_runs_observed=367`, and ten cursor-cycle records. Every cycle remains `wrapped=false` / `completed=false`. The legacy five cursor keys remain the migration/rollback source and must not be edited manually.
+
+Census #48 / [46339147736](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46339147736) completed successfully: **4,197,532 players**, maximum ID **4,459,311**, next overlapping frontier cursor **4,457,311**, 36,509 additions, and finalizer Discord HTTP 204. This supersedes Census #47.
+
+Controller #512 / [46341450893](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46341450893) has committed the #382 checkpoint and is in the protected post-Census 15-minute writer-arrival grace. At the last Actions API check it was the only active workflow; there were no active or queued Census, Enrich or Sweep writers. Do not dispatch a duplicate run or edit controller-owned progress.
+
+The source runner branch received a documentation-only commit `c86171359a3b408dcf5544a8caa3cc284a5e7cab` after #382 to mark the ten-worker cutover active and record this evidence. It changes only `README_SYSTEMS.md`; the runtime used by #382 remains the tested source SHA above. Subsequent Enrich prepare jobs must pin and report their exact current source SHA across all ten workers.
+
+Full initial refresh remains incomplete. Every worker must pass the latest Census maximum **4,459,311**, wrap below initial boundary **242,336**, revisit through the boundary with no unresolved pending/errors, and then pass final read-only four-shard Neon reconciliation and cursor parity during a fully inactive writer/controller window. No private-repository Actions, paid runners or billing changes.
