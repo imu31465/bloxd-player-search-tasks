@@ -1,7 +1,7 @@
 {
-  "source_sha": "cc9585c0cb3298b76c36f7b7dc898fd90cf53f25",
+  "source_sha": "7160c8f9626d34ae7857e21a065e15d5d4d9f00c",
   "pull_request": 18,
-  "purpose": "Validate the exact merged runner SHA for the backward-compatible versioned enrichment cursor migration.",
-  "created_at": "2026-11-30T00:45:00Z",
-  "note": "Exact runner SHA after merge of PR #18. Run compileall, all unit/SQLite tests and four disposable PostgreSQL16 shard integration on public task-repository runners only. Verify legacy five-worker behavior remains default when migration flags are absent, plus 5-to-10 partition coverage and fail-closed cursor migration helpers. Never use private source Actions, paid runners, or production Neon."
+  "purpose": "Validate the current exact runner SHA used by the isolated 10-to-20 partition prototype.",
+  "created_at": "2026-11-30T04:02:00Z",
+  "note": "Public-runner-only exact-head validation: compileall, all unit/SQLite tests and four disposable PostgreSQL16 shard writer integration. Confirm the generic 10-to-20 cursor migration source/target mapping and fail-closed helpers. The commit after the previously validated 8b554 runtime/test SHA is documentation-only. This validation never touches production Neon and does not authorize the isolated 20-worker workflow. No private source Actions, paid runners or billing changes."
 }
