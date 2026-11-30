@@ -81,6 +81,33 @@ jobs:
           print("Ten-to-twenty prototype config is exact; writer_authorized=false.")
           PY
 
+      - name: Simulate migration of the tracked ten-worker checkpoint in a temporary copy
+        run: |
+          set -euo pipefail
+          progress_copy="$RUNNER_TEMP/enrich-progress-10-worker.json"
+          cp ENRICH_PROGRESS.json "$progress_copy"
+          python .github/scripts/enrich_partition_transition.py --migrate ENRICH_PARTITION_CONFIG.json "$progress_copy"
+          python - "$progress_copy" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, ".github/scripts")
+          from verify_enrich_cursor_parity import expected_cursors, validate_rows
+
+          progress = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          config = json.loads(Path("ENRICH_PARTITION_CONFIG.json").read_text(encoding="utf-8"))
+          assert progress.get("worker_count") == 20
+          assert progress.get("cursor_namespace") == "census_enrich_cursor_v3"
+          assert set(progress.get("worker_cycles", {})) == {str(index) for index in range(20)}
+          assert progress.get("latest_workers") == {}
+          assert set(progress.get("previous_latest_workers", {})) == {str(index) for index in range(10)}
+          assert progress.get("last_run_id") is not None
+          cursors = expected_cursors(progress, config)
+          assert set(cursors) == {f"census_enrich_cursor_v2_{index}" for index in range(10)}
+          validate_rows(progress, config, cursors)
+          print("Tracked ten-worker checkpoint migrated in temp only; 20 cycles and all ten source cursor values match.")
+          PY
       - name: Parse prototype YAML and compile embedded Python
         run: |
           python - <<'PY'
