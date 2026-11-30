@@ -1,6 +1,5 @@
 {
-  "source_sha": "7af346d82bb9862444f40006817b49c615abbfc1",
-  "pull_request": 19,
-  "purpose": "Validate the merged private runner HEAD exactly, including Discord webhook wait=true confirmation and ten-to-twenty cursor-refinement tests.",
-  "note": "Public GitHub-hosted runner only. Compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integration tests. No production Neon access, no private-repository Actions, no paid runners, no billing or spending-control changes."
+  "source_sha": "c2139f5c5ce28690c8376a1383f936ad4db21d3f",
+  "purpose": "Validate the exact current private runner HEAD after the durable README_SYSTEMS operational update. Runtime remains unchanged from the previously validated PR #19 merge.",
+  "note": "Public GitHub-hosted runner only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access, no private-repository Actions, no paid runners, no billing or spending-control changes."
 }
