@@ -2709,3 +2709,33 @@ Enrich #383 has a successful cutover gate and prepare job. Prepare pinned the cu
 Because #383 is still running, `ENRICH_PROGRESS.json` remains controller-owned at the last completed batch, #382 / `46340719601`; do not change it. Wait for #383 to finish, then inspect prepare and all ten worker logs, reconcile all worker cursors, attempt-journal/snapshot/DB batch metrics, error/gone/pending, browser token capture, and Discord HTTP200 delivery before accepting the run or allowing the next controller dispatch.
 
 The source compare from the runtime SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25` to current runner HEAD `c86171359a3b408dcf5544a8caa3cc284a5e7cab` contains only `README_SYSTEMS.md`; there is no runtime code delta. The current run therefore exercises the same tested runtime as #382. Do not run a production Neon reconciliation while Enrich #383 or any controller is active.
+
+## Ten-worker production continuation — Enrich #383–#386 — 2026-11-30
+
+All four consecutive runs completed successfully with ten of ten worker jobs, ten journal writes, ten player-change reports and ten Discord HTTP200 deliveries per run. Prepare and all workers in each run used one identical source SHA.
+
+| Enrich run | Source runner SHA | Fetches / snapshots | Gone | Errors | Skipped | Pending | Mean worker time | Discord |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| [#383](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46344549862) | `c86171359a3b408dcf5544a8caa3cc284a5e7cab` | 4,000 / 4,000 | 3 | 0 | 0 | 5,997 | 346.2s | 10/10 HTTP200 |
+| [#384](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46345375837) | `c86171359a3b408dcf5544a8caa3cc284a5e7cab` | 4,000 / 4,000 | 1 | 0 | 0 | 5,999 | 348.2s | 10/10 HTTP200 |
+| [#385](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46346207347) | `8b554efb1500280dbab71d0f1779306e689e537b` | 4,000 / 4,000 | 2 | 0 | 0 | 5,998 | 352.1s | 10/10 HTTP200 |
+| [#386](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46347024340) | `8b554efb1500280dbab71d0f1779306e689e537b` | 4,000 / 4,000 | 6 | 0 | 0 | 5,994 | 349.0s | 10/10 HTTP200 |
+
+Four-run aggregate: **16,000 profiles fetched/refreshed and 16,000 snapshots**, 12 gone, 0 fetch errors, 0 skipped, 23,988 pending at the intentional per-worker cap, **16,012 journal outcomes**, **640 DB batches**, 40/40 successful Discord deliveries. Mean worker elapsed across the 40 workers was **348.9 seconds**. No HTTP420/429, profile rejection, token-mint failure, traceback, journal failure or cursor-commit failure was found in the worker logs.
+
+Live SP token resolution succeeded in all **40/40** workers using the Playwright/browser fallback. All 40 workers persisted their attempt journal, prepared one report with 400 players, and delivered HTTP200. The expected `ABORTED (fetch cap 400 reached)` is a bounded stop, not a failed Actions job.
+
+Cursor continuity was checked across all four runs: every worker's start cursor equals its previous run's end cursor. End cursors by worker0..9:
+
+- #383: 1,004,760 / 1,000,971 / 995,392 / 999,223 / 995,814 / 1,004,825 / 1,001,016 / 995,417 / 999,278 / 995,839
+- #384: 1,008,760 / 1,004,971 / 999,392 / 1,003,223 / 999,814 / 1,008,825 / 1,005,016 / 999,427 / 1,003,278 / 999,839
+- #385: 1,012,760 / 1,008,971 / 1,003,392 / 1,007,223 / 1,003,824 / 1,012,825 / 1,009,016 / 1,003,427 / 1,007,278 / 1,003,849
+- #386: 1,016,780 / 1,012,971 / 1,007,392 / 1,011,243 / 1,007,824 / 1,016,825 / 1,013,016 / 1,007,437 / 1,011,288 / 1,007,849
+
+Run #386's progress checkpoint is controller-owned: `ENRICH_PROGRESS.json` has `last_run_id=46347024340`, `total_runs_observed=371`, ten worker summaries, and all ten worker cycles remain `wrapped=false` / `completed=false`. The initial boundary remains **242,336**. All ten workers are still in the first forward pass.
+
+Controller #517 / [46347754597](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46347754597) has committed the #386 progress and is the only active workflow at this checkpoint. It is in the protected census/sweep safe-writer wait; there are no active or queued Census, Enrich or Sweep writers. Do not dispatch manually, edit progress, or query production Neon.
+
+The private source runner HEAD is `8b554efb1500280dbab71d0f1779306e689e537b`. Compare from `c86171359a3b408dcf5544a8caa3cc284a5e7cab` shows only `tests/test_enrich_progress.py` changed: it adds regression tests for a possible 10-to-20 cursor refinement, without modifying runtime or enabling twenty workers. Production remains ten workers with cap400, sleep0.7 and batch25.
+
+Full initial refresh remains incomplete. The current latest finalized Census boundary remains #48 max ID4,459,311 until a later Census finalizes. Every cursor must pass the latest Census maximum, wrap below242,336, return through the boundary with no unresolved pending/errors, then pass final read-only four-shard Neon reconciliation and persisted cursor parity. No private Actions, paid runners or billing changes.
