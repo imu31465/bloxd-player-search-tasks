@@ -99,6 +99,28 @@ jobs:
               print(f"{run['id']} {run.get('event', '')} {run.get('conclusion', '')}")
               raise SystemExit(0)
 
+          # Replay only a successful run whose prior controller paused before
+          # parsing any worker summaries because it expected the old /5 suffix.
+          replay_reason = str(progress.get("last_pause_reason") or "")
+          replay_parse_pause = bool(
+              progress.get("status") == "paused"
+              and progress.get("latest_workers") == {}
+              and re.fullmatch(r"missing-or-ambiguous-summary-[0-9]+", replay_reason)
+              and last_run_id > 0
+          )
+          if replay_parse_pause:
+              replay_run = next(
+                  (run for run in runs
+                   if int(run.get("id", 0)) == last_run_id
+                   and int(run.get("workflow_id", 0)) == 426133266
+                   and run.get("status") == "completed"
+                   and run.get("conclusion") == "success"),
+                  None,
+              )
+              if replay_run is not None:
+                  print(f"{replay_run['id']} replay success")
+                  raise SystemExit(0)
+
           # A five-minute controller poll also resumes a running chain after
           # the scheduled census writer has had its reserved slot.
           # Writers share player-search-writers, so don't race or starve them.
@@ -179,7 +201,7 @@ jobs:
             exit 0
           fi
           last_processed="$(python3 -c 'import json; print(json.load(open("ENRICH_PROGRESS.json", encoding="utf-8")).get("last_run_id") or 0)')"
-          if [[ "${RUN_ID}" -le "${last_processed}" ]]; then
+          if [[ "${RUN_ID}" -le "${last_processed}" && "${RUN_EVENT}" != "replay" ]]; then
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
             echo "Enrich run ${RUN_ID} was already recorded; skipping duplicate event."
             exit 0
@@ -339,7 +361,7 @@ jobs:
               summaries = [
                   line for line in content.splitlines()
                   if "bloxd enrich:" in line
-                  and f"[mode=cursor shard={shard}/5]" in line
+                  and f"[mode=cursor shard={shard}/10]" in line
               ]
               if len(summaries) != 1:
                   pause_reason = f"missing-or-ambiguous-summary-{shard}"
@@ -469,7 +491,8 @@ jobs:
                   cycle["completed"] = True
               progress["worker_cycles"][str(shard)] = cycle
 
-          progress["total_runs_observed"] = int(progress.get("total_runs_observed", 0)) + 1
+          if run_event != "replay":
+              progress["total_runs_observed"] = int(progress.get("total_runs_observed", 0)) + 1
           progress["last_run_id"] = run_id
           progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
           progress["latest_workers"] = worker_state
