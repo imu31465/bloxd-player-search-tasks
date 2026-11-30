@@ -56,8 +56,8 @@ jobs:
           progress_path = Path("ENRICH_PROGRESS.json")
           progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.exists() else {}
           completed = progress.get("completed_shards", [])
-          if not isinstance(completed, list) or any(item not in [0, 1, 2, 3, 4] for item in completed):
-              raise SystemExit("ENRICH_PROGRESS.json completed_shards must be a list of shard indexes 0..4")
+          if not isinstance(completed, list) or any(item not in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] for item in completed):
+              raise SystemExit("ENRICH_PROGRESS.json completed_shards must be a list of shard indexes 0..9")
           print("enabled=" + str(enabled).lower())
           print("completed_shards=," + ",".join(str(item) for item in sorted(set(completed))) + ",")
           PY
@@ -71,7 +71,7 @@ jobs:
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
     steps:
-      - name: Resolve one private runner revision for all five workers
+      - name: Resolve one private runner revision for all ten workers
         id: source
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -98,9 +98,9 @@ jobs:
     timeout-minutes: 50
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 10
       matrix:
-        shard: [0, 1, 2, 3, 4]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - name: Clone task sources at the pinned runner revision
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
@@ -154,7 +154,7 @@ jobs:
             echo "SP token resolution failed; app.py will derive live or use the committed fallback"
           fi
 
-      - name: Drip refresh partition ${{ matrix.shard }}/5
+      - name: Drip refresh partition ${{ matrix.shard }}/10
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
         env:
           DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
@@ -183,14 +183,14 @@ jobs:
               raise SystemExit("SHARD_PROJECT_IDS and SHARD_DATABASE_URLS must contain all four configured shards")
           print("Storage map validated: 64 buckets, 16 per shard; all four shard configs present")
           PY
-          # Five independent modulo partitions use isolated cursor keys and
+          # Ten independent modulo partitions refine the legacy five modulo cursor partitions.
           # runner IPs. Every row without a successful fetch in the last 24h
           # is eligible for a full-profile refresh, independent of its name.
           # Keep the 1,000-row inspection window, conservative 400-fetch cap and 0.7-second
           # pacing; cooldown and cursor logic retain work safely.
           # Source revision is resolved from runner for this batch; PR #11 removed the old redirect/name gate.
           ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 \
-                --shard "${{ matrix.shard }}/5")
+                --cursor-namespace census_enrich_cursor_v2 --cursor-migrate-from-count 5 --cursor-migrate-from-namespace census_enrich_cursor --shard "${{ matrix.shard }}/10")
           if [ -n "$FORCE_IDS_INPUT" ]; then
             if [[ ! "$FORCE_IDS_INPUT" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
               echo "force_ids must be a comma-separated list of non-negative integers" >&2
@@ -216,7 +216,7 @@ jobs:
                 "color": 15158332,
                 "fields": [
                   {"name": "リポジトリ", "value": "'"${GITHUB_REPOSITORY}"'", "inline": true},
-                  {"name": "シャード", "value": "${{ matrix.shard }}/5", "inline": true},
+                  {"name": "シャード", "value": "${{ matrix.shard }}/10", "inline": true},
                   {"name": "実行ログ", "value": "[run #'"${GITHUB_RUN_NUMBER}"']('"$RUN_URL"')", "inline": true}
                 ],
                 "timestamp": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"
@@ -248,6 +248,6 @@ jobs:
           done
           # The completed workflow_run trigger and five-minute controller
           # poll are independent fallbacks. A transient API 502 must not
-          # turn five successful profile workers into a failed enrich run.
+          # turn ten successful profile workers into a failed enrich run.
           echo "::warning::Controller dispatch did not succeed after five attempts; workflow_run/schedule fallback will recover."
           exit 0
