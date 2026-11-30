@@ -1,7 +1,7 @@
 {
-  "source_sha": "2e3180475a7b0b3289b45db18f9f01ae1bcf4254",
+  "source_sha": "cc9585c0cb3298b76c36f7b7dc898fd90cf53f25",
   "pull_request": 18,
-  "purpose": "Validate the final source PR #18 HEAD including the versioned 5-to-10 enrichment cursor migration and operational documentation.",
-  "created_at": "2026-11-30T00:42:00Z",
-  "note": "Exact private source PR #18 head only. Run compileall, the full unit/SQLite suite, and four disposable PostgreSQL16 shard integration using public task-repository runners only. This code is backward compatible until the paired task-workflow PR #3 changes the worker matrix. Never invoke private source Actions, paid runners, or production Neon. Verify 5-to-10 disjoint partition coverage and fail-closed cursor migration behavior."
+  "purpose": "Validate the exact merged runner SHA for the backward-compatible versioned enrichment cursor migration.",
+  "created_at": "2026-11-30T00:45:00Z",
+  "note": "Exact runner SHA after merge of PR #18. Run compileall, all unit/SQLite tests and four disposable PostgreSQL16 shard integration on public task-repository runners only. Verify legacy five-worker behavior remains default when migration flags are absent, plus 5-to-10 partition coverage and fail-closed cursor migration helpers. Never use private source Actions, paid runners, or production Neon."
 }
