@@ -147,6 +147,7 @@ jobs:
           enrich = Path("tools/enrich_profiles.py").read_text(encoding="utf-8")
           sweep = Path("tools/social_sweep.py").read_text(encoding="utf-8")
           notifier = Path("tools/update_frontier.py").read_text(encoding="utf-8")
+          enrich_tests = Path("tests/test_enrich_progress.py").read_text(encoding="utf-8")
           required = {
               "journal-only full-profile refresh": (
                   "def should_fetch_profile" in enrich
@@ -173,6 +174,15 @@ jobs:
               "profile-change report tests": Path(
                   "tests/test_profile_change_report.py"
               ).is_file(),
+              "10-to-20 cursor refinement tests": all(
+                  name in enrich_tests
+                  for name in (
+                      "test_migration_maps_twenty_workers_to_ten_way_cursor_namespace",
+                      "test_twenty_way_refinement_is_disjoint_and_complete",
+                      "test_twenty_way_children_inherit_the_same_old_ten_way_cursor",
+                      "test_twenty_way_shard_spec_accepts_two_digit_worker_index",
+                  )
+              ),
           }
           failed = [name for name, ok in required.items() if not ok]
           for name, ok in required.items():
