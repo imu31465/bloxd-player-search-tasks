@@ -2,11 +2,16 @@
 
 Dedicated public GitHub Actions runner repository for the private
 [`bloxd-player-search`](https://github.com/imu31465/bloxd-player-search) source
-repository. Pandra's CI and scheduled jobs remain in
-[`scheduled-tasks`](https://github.com/imu31465/scheduled-tasks).
+repository.
 
-This repository contains workflow definitions only. The private application
-source and player data are not copied here.
+**This repository is Player Search (PS)-only.** All PS scheduled jobs,
+continuation control, validation, production availability checks, and database
+writer workflows belong here. Pandra's CI and measurement jobs are maintained
+separately in [`scheduled-tasks`](https://github.com/imu31465/scheduled-tasks),
+which is Pandra-only.
+
+This repository contains workflow definitions and operational records only.
+The private application source and player data are not copied here.
 
 > **Historical run-log note:** dated sections below preserve what each older
 > run actually did at that time. Current enrichment uses ten full-profile
