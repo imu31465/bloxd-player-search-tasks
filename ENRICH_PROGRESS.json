@@ -1,13 +1,114 @@
 {
-  "status": "paused",
+  "status": "running",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
   "total_runs_observed": 361,
   "completed_shards": [],
   "last_run_id": 46332462149,
-  "last_seen_at": "2026-11-30T01:10:31.579668+00:00",
-  "latest_workers": {},
-  "last_pause_reason": "missing-or-ambiguous-summary-0",
+  "last_seen_at": "2026-11-30T01:13:26.052350+00:00",
+  "latest_workers": {
+    "0": {
+      "cursor_start": 972740,
+      "cursor_end": 976740,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:20.3101288Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 23 games 8), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 972740->976740 · 349s · DB 16 batch(es) / 31.4s · ABORTED (fetch cap 400 reached) [mode=cursor shard=0/10]",
+      "retry_count": 0
+    },
+    "1": {
+      "cursor_start": 968956,
+      "cursor_end": 972961,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:16.9279908Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 398 name 22 games 10), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 968956->972961 · 349s · DB 16 batch(es) / 29.3s · ABORTED (fetch cap 400 reached) [mode=cursor shard=1/10]",
+      "retry_count": 0
+    },
+    "2": {
+      "cursor_start": 963352,
+      "cursor_end": 967352,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:13.7275240Z 🧬 bloxd enrich: ok 400, changed 400 (name 16 colour 400 cosmetics 400 games 9), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 963352->967352 · 348s · DB 16 batch(es) / 29.4s · ABORTED (fetch cap 400 reached) [mode=cursor shard=2/10]",
+      "retry_count": 0
+    },
+    "3": {
+      "cursor_start": 967173,
+      "cursor_end": 971183,
+      "err": 0,
+      "probe429": 0,
+      "pending": 599,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:11.3481311Z 🧬 bloxd enrich: ok 400, changed 400 (name 26 colour 400 cosmetics 400 games 19), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 967173->971183 · 345s · DB 16 batch(es) / 8.4s · ABORTED (fetch cap 400 reached) [mode=cursor shard=3/10]",
+      "retry_count": 0
+    },
+    "4": {
+      "cursor_start": 963804,
+      "cursor_end": 967814,
+      "err": 0,
+      "probe429": 0,
+      "pending": 599,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:04.0987455Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 games 14 name 19), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 963804->967814 · 347s · DB 16 batch(es) / 7.4s · ABORTED (fetch cap 400 reached) [mode=cursor shard=4/10]",
+      "retry_count": 0
+    },
+    "5": {
+      "cursor_start": 972740,
+      "cursor_end": 976755,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:25.0804161Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 games 13 name 27), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 972740->976755 · 343s · DB 16 batch(es) / 27.1s · ABORTED (fetch cap 400 reached) [mode=cursor shard=5/10]",
+      "retry_count": 0
+    },
+    "6": {
+      "cursor_start": 968956,
+      "cursor_end": 972966,
+      "err": 0,
+      "probe429": 0,
+      "pending": 599,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:14.6371036Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 31 games 11), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · cursor 968956->972966 · 358s · DB 16 batch(es) / 12.8s · ABORTED (fetch cap 400 reached) [mode=cursor shard=6/10]",
+      "retry_count": 0
+    },
+    "7": {
+      "cursor_start": 963352,
+      "cursor_end": 967357,
+      "err": 0,
+      "probe429": 0,
+      "pending": 600,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:15.2637358Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 games 14 name 25), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · cursor 963352->967357 · 350s · DB 16 batch(es) / 12.8s · ABORTED (fetch cap 400 reached) [mode=cursor shard=7/10]",
+      "retry_count": 0
+    },
+    "8": {
+      "cursor_start": 967173,
+      "cursor_end": 971198,
+      "err": 0,
+      "probe429": 0,
+      "pending": 598,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:05.5266417Z 🧬 bloxd enrich: ok 400, changed 400 (name 26 colour 400 cosmetics 400 ranks 1 games 18), refreshed 400, snapshots 400, gone 2, err 0, skipped 0, pending 598 · cursor 967173->971198 · 349s · DB 16 batch(es) / 9.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=8/10]",
+      "retry_count": 0
+    },
+    "9": {
+      "cursor_start": 963804,
+      "cursor_end": 967829,
+      "err": 0,
+      "probe429": 0,
+      "pending": 598,
+      "abort_reason": "fetch cap 400 reached",
+      "summary": "2026-11-30T01:09:20.4349796Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 23 games 14), refreshed 400, snapshots 400, gone 2, err 0, skipped 0, pending 598 · cursor 963804->967829 · 357s · DB 16 batch(es) / 15.1s · ABORTED (fetch cap 400 reached) [mode=cursor shard=9/10]",
+      "retry_count": 0
+    }
+  },
+  "last_pause_reason": null,
   "note": "Latest independently verified checkpoint: Run #248 /46095308447 completed successfully at 2026-11-28T02:02:24Z. Cutover, prepare, all five workers, and notify-controller passed. Prepare and every worker pinned exact current runner SHA e615eb86c7e83935dc86dba30018141cbc819889. Runner changes after e8cb550ec77dcb9b41f99dee20646e85f12b37fa are README_SYSTEMS.md only; runtime diff is empty. Exact task invocation: --limit1000 --sleep0.7 --fetch-cap400, no probe arguments.\n\nWorker totals: all five fetched/changed/snapshots 400 each; gone0, errors0, skipped0, pending600 each. w0 colour400 cosmetics360 name15 games4 report400/70355 bytes cursor721515->723515 HTTP200; w1 colour400 cosmetics345 name5 games2 report400/65274 cursor715556->717556 HTTP200; w2 colour400 cosmetics353 name6 games8 report400/69277 cursor712162->714162 HTTP200; w3 colour400 cosmetics348 name6 games2 report400/64931 cursor715203->717203 HTTP200; w4 colour400 cosmetics362 name7 games9 report400/70363 cursor712599->714604 HTTP200. Run totals: 2000 fetched,2000 changed/snapshots,gone0,errors0,skipped0,pending3000; colour2000,cosmetics1768,name39,games25; report rows2000, attachment bytes340200; all 5 Discord deliveries HTTP200.\n\nFour-shard read-only reconciliation after Run248: shard01 players809069/snapshots179006/empty634536/nonempty174533/max3395343/orphan0; shard02 808533/178971/634138/174395/3395345/0; shard03 808702/179079/634215/174487/3395311/0; shard04 808831/178985/634443/174388/3395327/0. Totals players3235135,snapshots716041,empty cosmetics2537332,nonempty697803,max player ID3395345,orphan snapshots0. Persisted shard01 cursors match run logs exactly: 723515/717556/714162/717203/714604.\n\nInclusive forward scan id>=worker cursor, partitioned by id%5, total2522483 rows; worker split 503430/504437/504983/504306/505327. All forward rows have empty cosmetics; no populated-cosmetics rows ahead. There are zero orphan snapshots.\n\nError-journal audit after Run248: 175 current bloxd_fetch :err markers; 168 have both later players.updated_at and a later profile snapshot; seven unresolved, all below initial boundary242336; zero unresolved above-boundary and zero missing player rows. The Run244 HTTP502 at player708594 is recovered: shard04 updated_at and latest snapshot both 2026-11-28T01:14:00.441506Z, later than the 2026-11-28T00:54:55.321691Z failure. Keep all individual player IDs private. The seven old low-boundary records still require normal journal-only retry after wraparound; historical A-gate classifications cannot exempt them.\n\nTask README commit 92dfb1fe0f2baf30e8b40ead134fe73aed84ea9a and Altare MIGRATION_STATUS commit bfe4b9031f12d303ba081902004c5891306ad673 record Run248 and this reconciliation. Current controller #320 /46096067319 has already committed last_run_id=46095308447,total_runs_observed=233 and is in the protected safe-writer wait. No writer was active during Neon reads. Do not manually dispatch; controller chain owns next run. All five cycles remain wrapped=false/completed=false.\n\nFull first refresh remains incomplete: 2522483 forward rows remain; each cursor must pass current max3395345, wrap below242336, then advance back through the boundary with zero pending/errors and all old retries verified. Final full-shard reconciliation, matching cursors, no active/queued writers, exact-head source validation and successful live Discord report delivery are required before completion.",
   "worker_cycles": {
     "0": {
@@ -31,6 +132,31 @@
       "completed": false
     },
     "4": {
+      "start_cursor": 242336,
+      "wrapped": false,
+      "completed": false
+    },
+    "5": {
+      "start_cursor": 242336,
+      "wrapped": false,
+      "completed": false
+    },
+    "6": {
+      "start_cursor": 242336,
+      "wrapped": false,
+      "completed": false
+    },
+    "7": {
+      "start_cursor": 242336,
+      "wrapped": false,
+      "completed": false
+    },
+    "8": {
+      "start_cursor": 242336,
+      "wrapped": false,
+      "completed": false
+    },
+    "9": {
       "start_cursor": 242336,
       "wrapped": false,
       "completed": false
