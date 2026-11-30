@@ -2743,3 +2743,13 @@ Full initial refresh remains incomplete. The current latest finalized Census bou
 ### Documentation-only source HEAD follow-up — 2026-11-30
 
 After validation #138 pinned and passed exact source runner SHA `8b554efb1500280dbab71d0f1779306e689e537b`, the source `runner` branch advanced to `7160c8f9626d34ae7857e21a065e15d5d4d9f00c` through a documentation-only README_SYSTEMS.md cleanup. No runtime or test code changed in that latest commit. The next Enrich prepare job must pin this current runner HEAD and all ten workers must match it exactly.
+
+## Provisional capacity comparison — first post-cutover Census interval — 2026-11-30
+
+Census #47 finalized at **00:56:24.100Z** and Census #48 at **02:16:26.781Z**. Census #48 added **36,509** player rows over **4,802.681 seconds**, approximately **27,366 additions/hour**.
+
+Enrich #383–#386 each completed **4,000** profile fetches/snapshots. Their start-to-start gaps were **7m48s**, **7m43s**, and **7m44s** (mean465s), corresponding to approximately **30,968 profile refreshes/hour**. The provisional observed headroom is therefore only **13.2%** over the measured Census additions.
+
+This is one Census interval, not a final capacity decision. Census #49 / [46350730411](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46350730411) is still scanning the next 40,000-ID window; the planned upper bound is not a finalized maximum. Once #49 finalizes, calculate its addition rate over the exact #48-finalizer-to-#49-finalizer time span and recompute the weighted two-interval rate-vs-growth. Keep production at ten workers/cap400/sleep0.7/batch25 until that check completes.
+
+Draft 10-to-20 prototype PR [#4](https://github.com/imu31465/bloxd-player-search-tasks/pull/4) is not authorized for production. Its latest isolated validation Run #8 / [46351029820](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46351029820) passed with a temporary progress-copy migration test and read-only token permission guards. Twenty workers at0.7s would double aggregate request rate; do not merge/enable it without meaningful measured headroom and a separate monitored WAF/Neon canary.
