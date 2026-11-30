@@ -152,6 +152,12 @@ jobs:
                   "def should_fetch_profile" in enrich
                   and "probe_ids_for_enriched_profiles" not in enrich
               ),
+              "versioned 5-to-10 enrichment cursor migration": (
+                  "def enrich_cursor_migration_source_key" in enrich
+                  and "def validate_migration_cursor_value" in enrich
+                  and "def resolve_enrich_start_cursor" in enrich
+                  and "cursor_migrate_from_count" in enrich
+              ),
               "enrich per-player profile reports": (
                   "describe_profile_changes" in enrich
                   and "profile_changes_" in enrich
