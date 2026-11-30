@@ -172,6 +172,10 @@ jobs:
               raise SystemExit("prototype must not share the production writer concurrency group")
           if "writer_authorized=false" not in enrich_text:
               raise SystemExit("prototype cutover gate must fail closed")
+          if enrich.get("permissions", {}).get("actions") != "read" or enrich.get("permissions", {}).get("contents") != "read":
+              raise SystemExit("prototype Enrich workflow token permissions must be read-only")
+          if controller.get("permissions", {}).get("actions") != "read" or controller.get("permissions", {}).get("contents") != "read":
+              raise SystemExit("prototype controller token permissions must be read-only")
           for required in (
               "needs.cutover-gate.outputs.writer_authorized == 'true'",
               "--cursor-namespace",
