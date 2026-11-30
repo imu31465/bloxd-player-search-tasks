@@ -234,13 +234,13 @@ jobs:
           gates = [job for job in jobs if job.get("name") == "cutover-gate"]
           workers = {}
           for job in jobs:
-              match = re.fullmatch(r"drip \(([0-4])\)", job.get("name", ""))
+              match = re.fullmatch(r"drip \(([0-9])\)", job.get("name", ""))
               if match:
                   workers[int(match.group(1))] = job["id"]
-          if len(gates) != 1 or set(workers) != set(range(5)):
-              raise SystemExit("workflow run is missing the expected gate or five worker jobs")
+          if len(gates) != 1 or set(workers) != set(range(10)):
+              raise SystemExit("workflow run is missing the expected gate or ten worker jobs")
           print("gate.txt " + str(gates[0]["id"]))
-          for shard in range(5):
+          for shard in range(10):
               print(f"drip-{shard}.txt {workers[shard]}")
           PY
 
@@ -326,7 +326,7 @@ jobs:
               raise SystemExit(0)
 
           completed = set(progress.get("completed_shards", []))
-          active = sorted(set(range(5)) - completed)
+          active = sorted(set(range(10)) - completed)
           worker_state = {}
           pause_reason = None
 
