@@ -9,14 +9,30 @@ This repository contains workflow definitions only. The private application
 source and player data are not copied here.
 
 > **Historical run-log note:** dated sections below preserve what each older
-> run actually did at that time. Current enrichment uses five full-profile
-> cursor workers with a 1,000-row inspection window, 400-fetch cap, 0.7-second
-> pacing, and 25-profile DB write batches. PR #17 is merged; successful
-> `:ok` journal entries now use a 24-hour cooldown and `:err`/`:gone` use
-> 10 minutes. The social sweep is manual recovery. Older PR #16 / pre-merge
-> claims below are historical and superseded by the PR #17 rollout record.
+> run actually did at that time. Current enrichment uses ten full-profile
+> modulo-10 cursor workers in the versioned `census_enrich_cursor_v2`
+> namespace, with fail-closed migration from the legacy five-worker cursor
+> namespace. Runtime settings are a 1,000-row inspection window, 400-fetch
+> cap, 0.7-second pacing and 25-profile DB write batches. Successful
+> `:ok` journal entries use a 24-hour cooldown; `:err`/`:gone` use
+> 10 minutes. Discord webhook delivery requires a confirmed message ID
+> (`wait=true`). The social sweep is manual recovery only.
 
-## Latest verified operational checkpoint — 2026-11-29 07:19 UTC
+
+## Latest verified operational checkpoint — 2026-11-30 11:26 UTC
+
+- Production cutover remains enabled in `CUTOVER.json`; production writers target four distinct Neon shard projects and share `player-search-writers` with `cancel-in-progress: false`. All validation and execution use public GitHub-hosted runners. No paid Actions usage, billing change, paid runner, or spending-control change is part of this work.
+- Private source runner HEAD is **`7af346d82bb9862444f40006817b49c615abbfc1`**, the merge of source PR #19. PR #19 adds Discord webhook `wait=true` and requires a returned message ID before logging delivery success; it also adds query-handling regression tests. The exact merge-head public validation Run #26 / [46409496630](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46409496630) is in progress. `SOURCE_VALIDATION_REQUEST.json` now names this exact SHA. The run uses compileall, the full unit/SQLite suite and four disposable PostgreSQL 16 shards; it does not access production Neon.
+- Enrich #412 / [46408187470](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46408187470) completed successfully. Cutover gate, prepare, all ten workers and notify-controller passed. Prepare and all ten workers pinned the identical source SHA `7af346d82bb9862444f40006817b49c615abbfc1`. Invocation: `--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 --cursor-namespace census_enrich_cursor_v2 --cursor-migrate-from-count 5 --cursor-migrate-from-namespace census_enrich_cursor --shard i/10`.
+- Run #412 totals: **4,000 fetched/refreshed profiles, 4,000 snapshots, 4,000 changed, gone 1, fetch errors 0, skipped 0, pending 5,999** at the intended per-worker cap; 4,001 journal outcomes; 160 DB batches / 261.1 seconds cumulative persistence; mean worker duration 349.7 seconds. Discord reports contained 4,000 rows / 722,480 attachment bytes; all ten deliveries returned HTTP 200 with message IDs. All ten workers completed live SP-token browser capture and mint validation. No HTTP 420/429, traceback, token-mint failure, journal/cursor write failure or DB batch failure was found.
+- Run #412 cursor ends by worker: **0=1,120,910; 1=1,117,161; 2=1,107,552; 3=1,115,443; 4=1,111,994; 5=1,120,995; 6=1,117,146; 7=1,111,647; 8=1,115,488; 9=1,111,979**. The controller-owned `ENRICH_PROGRESS.json` records `last_run_id=46408187470`, `total_runs_observed=396`, and all ten cycles still `wrapped=false` / `completed=false` from boundary 242336.
+- Controller #553 / [46409282279](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46409282279) processed #412 exactly once, passed the shared-writer guard, confirmed Census #54 was recent, and dispatched Enrich #413 / [46409406893](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46409406893) once. #413 is active; no manual or duplicate dispatch was made.
+- Latest finalized Census is #54 / [46401799202](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46401799202): all four scan shards and finalizer passed; added 36,736, total players **4,404,499**, maximum ID **4,687,311**, next frontier cursor **4,685,311**.
+- The two latest finalized Census intervals were #52→#53 (36,293 additions over 80m18.7s, about 27.1k/hour) and #53→#54 (36,736 over 14m24.9s, about 153k/hour). The second interval is unusually short and is not a reliable sustained-growth estimate; these observations do not demonstrate meaningful throughput headroom. Keep production at ten workers / cap400 / sleep0.7 / batch25. The isolated 10→20 cursor prototype PR #4 remains Draft and is not merged or authorized; no 20-session WAF/Neon canary has been approved.
+- Error recovery audit: #405 had one Bloxd HTTP 502 on worker 2; #406 resumed from that worker's retained cursor and completed with zero fetch errors. #409 had one HTTP 502 each on workers 8 and 9; #410 resumed from both retained cursors and completed with zero fetch errors. Final journal plus later `players.updated_at` / latest-snapshot verification is still required. Run #402 had one worker fail during runner setup before any worker step; its log blob is unavailable, and #403 resumed from the exact last persisted cursor. These historical retries remain in the final acceptance audit.
+- No production Neon reconciliation was performed while #413 or its controller chain was active/queued. The full initial refresh is **not complete**: all ten workers remain below the latest max ID and none has wrapped below 242336 and returned through the boundary. Do not edit `ENRICH_PROGRESS.json` or either cursor namespace. Final acceptance still requires all ten full cycles, zero pending/unresolved errors, four-shard player/snapshot/cosmetics/orphan checks, persisted cursor parity, exact-head source validation, confirmed Discord delivery and no active/queued writers/controllers.
+
+## Historical checkpoint — 2026-11-29 07:19 UTC (superseded)
 
 - Production cutover remains enabled in `CUTOVER.json`; scheduled writers target four distinct Neon shard projects. **No paid Actions usage, billing change, or plan upgrade is part of this rollout.** All validation and continuation use this public task repository's hosted runners.
 - PR #17 is merged at runtime source SHA `94f36d9f7e5202c3d8b015a94fff69a79d8850a0`. Current source `runner` tip is **`ca226e0528bea691b0c8885f91fc29ef8c76d666`**. Five documentation-only commits after PR #17 merge change only `README_SYSTEMS.md`, not runtime source.
@@ -34,10 +50,11 @@ source and player data are not copied here.
 |---|---|---|
 | `census.yml` | Hourly at :47 UTC + manual + guarded overdue recovery | Four parallel ID-range workers; shared moving frontier |
 | `sweep.yml` | Manual recovery + cutover-file transition | Five concurrent social-profile recovery workers |
-| `enrich.yml` | Daily + manual + `ENRICH_NOW.json` commit | Five-part full-profile cursor refresh with `--write-batch-size 25`; successful `:ok` markers use 24h cooldown, `:err`/`:gone` use 10m. Also supports forced IDs. |
+| `enrich.yml` | Daily + manual + `ENRICH_NOW.json` commit | Ten-part modulo-10 full-profile refresh using the versioned v2 cursor namespace; 1,000-row window, cap400, sleep0.7 and 25-profile DB batches. Also supports forced IDs. |
 | `enrich-continuation.yml` | `workflow_run` after enrich/census/sweep completion + every 5 minutes + manual | Reconcile exact worker logs; recover overdue census before dispatching the next enrichment batch |
 | `name-scan.yml` | Manual | Four-character name availability scan |
-| `source-pr-validation.yml` | Manual + workflow-file update | Test merged source `main`/`runner` and merged Altare `main`, run PostgreSQL integration suites on disposable services, verify runner secrets with read-only Neon SELECTs, and lint workflow YAML |
+| `source-pr-validation.yml` | Manual + workflow-file update | Test merged source and Altare code, disposable PostgreSQL integration, configured runner secrets and workflow YAML. |
+| `source-candidate-validation.yml` | Manual + push of `SOURCE_VALIDATION_REQUEST.json` | Pin one exact private source SHA; run compileall, all unit/SQLite tests and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access. |
 | `production-availability.yml` | Every 15 minutes + manual + monitor-file update | Check the public gateway, all four Neon shards, and the login page; send Discord alert only when a check fails |
 
 Each workflow checks out the private source repository's `runner` branch using
