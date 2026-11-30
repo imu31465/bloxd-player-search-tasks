@@ -1,0 +1,174 @@
+name: Enrich 20-worker cursor prototype validation
+
+on:
+  push:
+    branches:
+      - prototype/enrich-20-worker-cursor-transition
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enrich-20-worker-prototype-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-prototype:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install YAML parser
+        run: python -m pip install pyyaml
+
+      - name: Run safe 10-to-20 migration and parity self-tests
+        run: |
+          set -euo pipefail
+          python .github/scripts/enrich_partition_transition.py --self-test
+          python .github/scripts/verify_enrich_cursor_parity.py --self-test
+          python -m py_compile \
+            .github/scripts/enrich_partition_transition.py \
+            .github/scripts/verify_enrich_cursor_parity.py
+
+      - name: Validate exact 10-to-20 prototype configuration
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path("ENRICH_PARTITION_CONFIG.json").read_text(encoding="utf-8"))
+          expected = {
+              "mode": "prototype",
+              "source_sha": "7160c8f9626d34ae7857e21a065e15d5d4d9f00c",
+              "worker_count": 20,
+              "max_parallel": 20,
+              "cursor_namespace": "census_enrich_cursor_v3",
+              "migration_from_count": 10,
+              "migration_from_namespace": "census_enrich_cursor_v2",
+              "inspection_limit": 1000,
+              "fetch_cap": 400,
+              "sleep_seconds": 0.7,
+              "write_batch_size": 25,
+              "baseline_worker_count": 10,
+              "baseline_sleep_seconds": 0.7,
+              "expected_aggregate_rate_multiplier": 2.0,
+              "writer_authorized": False,
+          }
+          for key, value in expected.items():
+              if config.get(key) != value:
+                  raise SystemExit(f"{key}: expected {value!r}, got {config.get(key)!r}")
+          multiplier = (
+              config["worker_count"] / config["sleep_seconds"]
+          ) / (
+              config["baseline_worker_count"] / config["baseline_sleep_seconds"]
+          )
+          if abs(multiplier - config["expected_aggregate_rate_multiplier"]) > 1e-9:
+              raise SystemExit("configured aggregate request-rate multiplier is inconsistent")
+          if config["worker_count"] <= config["migration_from_count"]:
+              raise SystemExit("target must be strictly larger than source")
+          if config["worker_count"] % config["migration_from_count"]:
+              raise SystemExit("target must be a strict integer multiple of source")
+          if config["cursor_namespace"] == config["migration_from_namespace"]:
+              raise SystemExit("migration must use an isolated target cursor namespace")
+          print("Ten-to-twenty prototype config is exact; writer_authorized=false.")
+          PY
+
+      - name: Parse prototype YAML and compile embedded Python
+        run: |
+          python - <<'PY'
+          import re
+          import textwrap
+          from pathlib import Path
+          import yaml
+
+          paths = [
+              Path(".github/workflows/enrich-20-worker-prototype.yml"),
+              Path(".github/workflows/enrich-20-worker-prototype-controller.yml"),
+              Path(".github/workflows/enrich-20-worker-prototype-validation.yml"),
+          ]
+          parsed = {}
+          heredocs = 0
+          for path in paths:
+              data = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+              if not isinstance(data, dict):
+                  raise SystemExit(f"{path}: YAML document is not a mapping")
+              parsed[path.name] = data
+              for job_name, job in data.get("jobs", {}).items():
+                  for step_index, step in enumerate(job.get("steps", [])):
+                      run = step.get("run")
+                      if not isinstance(run, str):
+                          continue
+                      lines = run.splitlines()
+                      index = 0
+                      while index < len(lines):
+                          if re.match(r"^\\s*python3?\\s+-\\s+<<'PY'", lines[index]):
+                              body = []
+                              index += 1
+                              while index < len(lines) and lines[index].strip() != "PY":
+                                  body.append(lines[index])
+                                  index += 1
+                              if index >= len(lines):
+                                  raise SystemExit(f"unterminated Python heredoc in {path}:{job_name}:{step_index}")
+                              compile(textwrap.dedent("\\n".join(body)), f"{path}:{job_name}:{step_index}", "exec")
+                              heredocs += 1
+                          index += 1
+          if heredocs < 2:
+              raise SystemExit(f"expected embedded Python checks, found {heredocs}")
+          print(f"YAML syntax OK for {len(paths)} files; {heredocs} Python heredocs compiled.")
+          PY
+
+      - name: Assert prototype is non-dispatching and preserves production
+        run: |
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+
+          enrich_path = Path(".github/workflows/enrich-20-worker-prototype.yml")
+          controller_path = Path(".github/workflows/enrich-20-worker-prototype-controller.yml")
+          enrich_text = enrich_path.read_text(encoding="utf-8")
+          controller_text = controller_path.read_text(encoding="utf-8")
+          enrich = yaml.load(enrich_text, Loader=yaml.BaseLoader)
+          controller = yaml.load(controller_text, Loader=yaml.BaseLoader)
+          if set(enrich.get("on", {})) != {"workflow_dispatch"}:
+              raise SystemExit("prototype writer workflow must be manual-only")
+          if "schedule:" in enrich_text or "ENRICH_NOW.json" in enrich_text:
+              raise SystemExit("prototype writer workflow must not have scheduled or push entry points")
+          if "group: enrich-20-worker-prototype" not in enrich_text:
+              raise SystemExit("prototype must not share the production writer concurrency group")
+          if "writer_authorized=false" not in enrich_text:
+              raise SystemExit("prototype cutover gate must fail closed")
+          for required in (
+              "needs.cutover-gate.outputs.writer_authorized == 'true'",
+              "--cursor-namespace \\"$CURSOR_NAMESPACE\\"",
+              "--cursor-migrate-from-count \\"$MIGRATION_FROM_COUNT\\"",
+              "--cursor-migrate-from-namespace \\"$MIGRATION_FROM_NAMESPACE\\"",
+          ):
+              if required not in enrich_text:
+                  raise SystemExit(f"prototype writer is missing expected guarded wiring: {required}")
+          if set(controller.get("on", {})) != {"workflow_dispatch"}:
+              raise SystemExit("prototype controller must be manual-only")
+          if str(controller.get("jobs", {}).get("continue", {}).get("if", "")).lower() != "false":
+              raise SystemExit("prototype continuation controller must have its runtime job disabled")
+          if "player-search-writers" in controller_text:
+              raise SystemExit("prototype controller must not acquire production writer concurrency")
+          if "verify_enrich_cursor_parity.py" not in controller_text:
+              raise SystemExit("prototype controller plan must retain the read-only parity guard")
+          if "enrich_partition_transition.py" not in controller_text:
+              raise SystemExit("prototype controller plan must retain fail-closed progress migration")
+          parity_at = controller_text.index("verify_enrich_cursor_parity.py")
+          migration_at = controller_text.index('".github/scripts/enrich_partition_transition.py"')
+          dispatch_at = controller_text.index("Dispatch the next bounded pass")
+          if not parity_at < migration_at < dispatch_at:
+              raise SystemExit("cursor parity must precede progress migration and dispatch")
+          if "minutes_since_slot <= 15 or minutes_to_slot <= 15" not in controller_text:
+              raise SystemExit("prototype plan must retain the 15-minute Census guard")
+          print("Prototype workflows are isolated, non-dispatching, and keep the ordered safety gates.")
+          PY
