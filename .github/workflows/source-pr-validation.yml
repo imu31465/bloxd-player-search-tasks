@@ -635,6 +635,34 @@ jobs:
           print(f"Continuation controller Python syntax OK ({len(blocks)} heredocs)")
           PY
 
+      - name: Verify ten-worker cursor migration wiring
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          enrich = Path(".github/workflows/enrich.yml").read_text(encoding="utf-8")
+          controller = Path(".github/workflows/enrich-continuation.yml").read_text(encoding="utf-8")
+          expected_matrix = "shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]"
+          checks = {
+              "ten-worker matrix": expected_matrix in enrich,
+              "ten concurrent jobs": "max-parallel: 10" in enrich,
+              "new cursor namespace": "--cursor-namespace census_enrich_cursor_v2" in enrich,
+              "old five-way cursor migration": "--cursor-migrate-from-count 5" in enrich,
+              "explicit old namespace": "--cursor-migrate-from-namespace census_enrich_cursor" in enrich,
+              "ten-way shard argument": '--shard "' in enrich and "matrix.shard" in enrich and '/10")' in enrich,
+              "controller accepts worker indexes 0..9": 're.fullmatch(r"drip \\(([0-9])\\)"' in controller,
+              "controller requires ten workers": "set(workers) != set(range(10))" in controller,
+              "controller tracks ten cursor cycles": "active = sorted(set(range(10)) - completed)" in controller,
+          }
+          for name, passed in checks.items():
+              print(f"{name}: {'OK' if passed else 'MISSING'}")
+          failed = [name for name, passed in checks.items() if not passed]
+          if failed:
+              raise SystemExit("invalid 10-worker migration wiring: " + ", ".join(failed))
+          if "set(workers) != set(range(5))" in controller or "active = sorted(set(range(5)) - completed)" in controller:
+              raise SystemExit("controller still contains five-worker parsing")
+          PY
+
       - name: Verify all writer workflows use the tracked gate
         run: |
           ruby - <<'RUBY'
