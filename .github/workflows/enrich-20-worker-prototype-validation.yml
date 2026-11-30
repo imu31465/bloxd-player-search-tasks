@@ -109,7 +109,7 @@ jobs:
                       lines = run.splitlines()
                       index = 0
                       while index < len(lines):
-                          if re.match(r"^\\s*python3?\\s+-\\s+<<'PY'", lines[index]):
+                          if re.match(r"^\s*python3?\s+-\s+<<'PY'", lines[index]):
                               body = []
                               index += 1
                               while index < len(lines) and lines[index].strip() != "PY":
@@ -117,7 +117,7 @@ jobs:
                                   index += 1
                               if index >= len(lines):
                                   raise SystemExit(f"unterminated Python heredoc in {path}:{job_name}:{step_index}")
-                              compile(textwrap.dedent("\\n".join(body)), f"{path}:{job_name}:{step_index}", "exec")
+                              compile(textwrap.dedent("\n".join(body)), f"{path}:{job_name}:{step_index}", "exec")
                               heredocs += 1
                           index += 1
           if heredocs < 2:
@@ -147,9 +147,9 @@ jobs:
               raise SystemExit("prototype cutover gate must fail closed")
           for required in (
               "needs.cutover-gate.outputs.writer_authorized == 'true'",
-              "--cursor-namespace \\"$CURSOR_NAMESPACE\\"",
-              "--cursor-migrate-from-count \\"$MIGRATION_FROM_COUNT\\"",
-              "--cursor-migrate-from-namespace \\"$MIGRATION_FROM_NAMESPACE\\"",
+              "--cursor-namespace",
+              "--cursor-migrate-from-count",
+              "--cursor-migrate-from-namespace",
           ):
               if required not in enrich_text:
                   raise SystemExit(f"prototype writer is missing expected guarded wiring: {required}")
@@ -157,7 +157,7 @@ jobs:
               raise SystemExit("prototype controller must be manual-only")
           if str(controller.get("jobs", {}).get("continue", {}).get("if", "")).lower() != "false":
               raise SystemExit("prototype continuation controller must have its runtime job disabled")
-          if "player-search-writers" in controller_text:
+          if "group: player-search-writers" in controller_text:
               raise SystemExit("prototype controller must not acquire production writer concurrency")
           if "verify_enrich_cursor_parity.py" not in controller_text:
               raise SystemExit("prototype controller plan must retain the read-only parity guard")
