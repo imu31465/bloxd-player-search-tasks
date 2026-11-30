@@ -2699,3 +2699,13 @@ Controller #512 / [46341450893](https://github.com/imu31465/bloxd-player-search-
 The source runner branch received a documentation-only commit `c86171359a3b408dcf5544a8caa3cc284a5e7cab` after #382 to mark the ten-worker cutover active and record this evidence. It changes only `README_SYSTEMS.md`; the runtime used by #382 remains the tested source SHA above. Subsequent Enrich prepare jobs must pin and report their exact current source SHA across all ten workers.
 
 Full initial refresh remains incomplete. Every worker must pass the latest Census maximum **4,459,311**, wrap below initial boundary **242,336**, revisit through the boundary with no unresolved pending/errors, and then pass final read-only four-shard Neon reconciliation and cursor parity during a fully inactive writer/controller window. No private-repository Actions, paid runners or billing changes.
+
+## Controller #512 completed; Enrich #383 started on current runner HEAD — 2026-11-30
+
+Controller #512 / [46341450893](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46341450893) completed successfully after its protected post-Census writer-arrival grace. It verified no other active/queued writer, passed the catch-up and overdue-Census guards, and dispatched exactly one bounded Enrich run: #383 / [46344549862](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46344549862). No manual dispatch was used.
+
+Enrich #383 has a successful cutover gate and prepare job. Prepare pinned the current private runner HEAD exactly: `c86171359a3b408dcf5544a8caa3cc284a5e7cab`. All ten `drip (0..9)` jobs have been created; at this checkpoint nine had entered the Drip refresh step and the remaining shard was resolving its live SP token. All completed token-resolution steps succeeded. The run keeps cap400, sleep0.7, write batch25, and the v2 cursor migration arguments.
+
+Because #383 is still running, `ENRICH_PROGRESS.json` remains controller-owned at the last completed batch, #382 / `46340719601`; do not change it. Wait for #383 to finish, then inspect prepare and all ten worker logs, reconcile all worker cursors, attempt-journal/snapshot/DB batch metrics, error/gone/pending, browser token capture, and Discord HTTP200 delivery before accepting the run or allowing the next controller dispatch.
+
+The source compare from the runtime SHA `cc9585c0cb3298b76c36f7b7dc898fd90cf53f25` to current runner HEAD `c86171359a3b408dcf5544a8caa3cc284a5e7cab` contains only `README_SYSTEMS.md`; there is no runtime code delta. The current run therefore exercises the same tested runtime as #382. Do not run a production Neon reconciliation while Enrich #383 or any controller is active.
