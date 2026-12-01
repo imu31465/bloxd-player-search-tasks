@@ -40,6 +40,8 @@ jobs:
     outputs:
       enabled: ${{ steps.read.outputs.enabled }}
       completed_shards: ${{ steps.read.outputs.completed_shards }}
+      target_mode: ${{ steps.read.outputs.target_mode }}
+      target_max_id: ${{ steps.read.outputs.target_max_id }}
     steps:
       - uses: actions/checkout@v4
       - name: Read fail-closed CUTOVER.json and enrichment progress
@@ -48,7 +50,11 @@ jobs:
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
+          import sys
           from pathlib import Path
+          sys.path.insert(0, ".github/scripts")
+          from enrich_target import load_target_config
+          target = load_target_config("ENRICH_TARGET.json")
           state = json.loads(Path("CUTOVER.json").read_text(encoding="utf-8"))
           enabled = state.get("enabled") if isinstance(state, dict) else None
           if not isinstance(enabled, bool):
@@ -60,6 +66,8 @@ jobs:
               raise SystemExit("ENRICH_PROGRESS.json completed_shards must be a list of shard indexes 0..9")
           print("enabled=" + str(enabled).lower())
           print("completed_shards=," + ",".join(str(item) for item in sorted(set(completed))) + ",")
+          print("target_mode=" + target["mode"])
+          print("target_max_id=" + str(target["initial_target_max_id"])
           PY
       - name: Report continuation mode
         run: echo "ENRICH_CONTINUATION=${{ inputs.continue_chain || false }}"
@@ -163,6 +171,8 @@ jobs:
           SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           FORCE_IDS_INPUT: ${{ inputs.force_ids }}
+          TARGET_MODE: ${{ needs.cutover-gate.outputs.target_mode }}
+          TARGET_MAX_ID: ${{ needs.cutover-gate.outputs.target_max_id }}
           PYTHONDONTWRITEBYTECODE: "1"
         working-directory: src
         run: |
@@ -191,6 +201,13 @@ jobs:
           # Source revision is resolved from runner for this batch; PR #11 removed the old redirect/name gate.
           ARGS=(--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 \
                 --cursor-namespace census_enrich_cursor_v2 --cursor-migrate-from-count 5 --cursor-migrate-from-namespace census_enrich_cursor --shard "${{ matrix.shard }}/10")
+          if [[ "$TARGET_MODE" == "initial_fixed" ]]; then
+            if [[ ! "$TARGET_MAX_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo "invalid fixed enrichment watermark: $TARGET_MAX_ID" >&2
+              exit 2
+            fi
+            ARGS+=(--target-max-id "$TARGET_MAX_ID")
+          fi
           if [ -n "$FORCE_IDS_INPUT" ]; then
             if [[ ! "$FORCE_IDS_INPUT" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
               echo "force_ids must be a comma-separated list of non-negative integers" >&2
