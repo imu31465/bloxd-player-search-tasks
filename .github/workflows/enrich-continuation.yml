@@ -162,7 +162,7 @@ jobs:
           if json.dumps(progress, sort_keys=True) != before_target_binding:
               progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
               Path("ENRICH_PROGRESS.json").write_text(
-                  json.dumps(progress, indent=2, ensure_ascii=False) + "\\n",
+                  json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
                   encoding="utf-8",
               )
 
@@ -423,7 +423,7 @@ jobs:
                   and abort_reason.endswith(" reached")
                   and abort_reason[10:-8].isdigit()
               )
-              target_match = re.search(r"target_max_id=(\\d+)", line)
+              target_match = re.search(r"target_max_id=(\d+)", line)
               worker_target_max_id = int(target_match.group(1)) if target_match else None
               if worker_target_max_id is None:
                   missing_target_workers.append(shard)
