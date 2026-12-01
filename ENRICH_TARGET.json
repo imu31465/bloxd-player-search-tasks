@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "mode": "initial_fixed",
+  "initial_target_max_id": 5255705,
+  "source_census_run_id": 46679499575,
+  "source_census_run_number": 74,
+  "source_census_finalized_at": "2026-12-01T15:39:40Z",
+  "maintenance_authorized_at": null,
+  "note": "Immutable initial-refresh watermark from the finalized Census #74. Do not advance it when Census discovers newer IDs. Change mode to maintenance only after all ten fixed-target cycles and the final four-shard reconciliation are independently accepted."
+}
