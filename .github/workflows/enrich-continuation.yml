@@ -14,6 +14,7 @@ on:
     paths:
       - ".github/workflows/enrich-continuation.yml"
       - ".github/workflows/census.yml"
+      - "ENRICH_TARGET.json"
 
 concurrency:
   group: enrich-continuation-controller
@@ -37,6 +38,9 @@ jobs:
 
       - name: Test overdue census recovery guard
         run: python3 .github/scripts/census_recovery_guard.py --self-test
+
+      - name: Test immutable enrichment watermark and maintenance transition
+        run: python3 .github/scripts/enrich_target.py --self-test
 
       - name: Download exact gate and worker logs by job ID
         id: plan
@@ -67,6 +71,7 @@ jobs:
           import json
           import os
           import re
+          import sys
           import urllib.request
           from datetime import datetime, timezone
           from pathlib import Path
@@ -138,6 +143,23 @@ jobs:
               progress["status"] = "running"
               progress["last_pause_reason"] = None
               progress["last_automatic_resume_reason"] = "fetch-cap-parser-compatibility"
+              progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+              Path("ENRICH_PROGRESS.json").write_text(
+                  json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
+                  encoding="utf-8",
+              )
+
+          # Bind the immutable first-pass target and, only after explicit final
+          # acceptance, transition the same cursors into continuous maintenance.
+          sys.path.insert(0, str(Path(".github/scripts").resolve()))
+          from enrich_target import bind_target_to_progress, load_target_config
+          target_config = load_target_config("ENRICH_TARGET.json")
+          before_target_binding = json.dumps(progress, sort_keys=True)
+          bind_target_to_progress(
+              progress, target_config,
+              now=datetime.now(timezone.utc).isoformat(),
+          )
+          if json.dumps(progress, sort_keys=True) != before_target_binding:
               progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
               Path("ENRICH_PROGRESS.json").write_text(
                   json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
@@ -310,12 +332,22 @@ jobs:
           import json
           import os
           import re
+          import sys
           from datetime import datetime, timezone
           from pathlib import Path
 
           root = Path("/tmp/enrich-run-logs")
           progress_path = Path("ENRICH_PROGRESS.json")
           progress = json.loads(progress_path.read_text(encoding="utf-8"))
+          sys.path.insert(0, str(Path(".github/scripts").resolve()))
+          from enrich_target import bind_target_to_progress, load_target_config
+          target_config = load_target_config("ENRICH_TARGET.json")
+          bind_target_to_progress(
+              progress, target_config,
+              now=datetime.now(timezone.utc).isoformat(),
+          )
+          target_mode = target_config["mode"]
+          target_max_id = target_config["initial_target_max_id"]
           run_id = int(os.environ["RUN_ID"])
           run_event = os.environ["RUN_EVENT"]
 
@@ -348,8 +380,14 @@ jobs:
               raise SystemExit(0)
 
           completed = set(progress.get("completed_shards", []))
+          if target_mode == "maintenance":
+              completed.clear()
           active = sorted(set(range(10)) - completed)
           worker_state = {}
+          reported_target_values = []
+          missing_target_workers = []
+          reported_target_mode_values = []
+          missing_target_mode_workers = []
           pause_reason = None
 
           for shard in active:
@@ -387,10 +425,24 @@ jobs:
                   and abort_reason.endswith(" reached")
                   and abort_reason[10:-8].isdigit()
               )
+              target_match = re.search(r"target_max_id=(\d+)", line)
+              worker_target_max_id = int(target_match.group(1)) if target_match else None
+              target_mode_match = re.search(r"target_mode=(fixed|live)", line)
+              worker_target_mode = target_mode_match.group(1) if target_mode_match else None
+              if worker_target_max_id is None:
+                  missing_target_workers.append(shard)
+              else:
+                  reported_target_values.append(worker_target_max_id)
+              if worker_target_mode is None:
+                  missing_target_mode_workers.append(shard)
+              else:
+                  reported_target_mode_values.append(worker_target_mode)
 
               worker_state[str(shard)] = {
                   "cursor_start": start,
                   "cursor_end": end,
+                  "target_max_id": worker_target_max_id,
+                  "target_mode": worker_target_mode,
                   "err": err_count,
                   "probe429": probe429_count,
                   "pending": pending_count,
@@ -482,13 +534,18 @@ jobs:
               # cursor returns to the original 242336 boundary; this also
               # covers the small set of unresolved rows below that old cursor.
               cycle_start = int(cycle.get("start_cursor", 242336))
-              if end < cycle_start:
-                  cycle["wrapped"] = True
-              if (cycle.get("wrapped") and end >= cycle_start
-                      and err_count == 0 and probe429_count == 0
-                      and pending_count == 0):
-                  completed.add(shard)
-                  cycle["completed"] = True
+              if target_mode == "initial_fixed":
+                  if end < cycle_start:
+                      cycle["wrapped"] = True
+                  if (cycle.get("wrapped") and end >= cycle_start
+                          and err_count == 0 and probe429_count == 0
+                          and pending_count == 0):
+                      completed.add(shard)
+                      cycle["completed"] = True
+              else:
+                  # Rolling maintenance deliberately has no completion watermark.
+                  cycle["wrapped"] = False
+                  cycle["completed"] = False
               progress["worker_cycles"][str(shard)] = cycle
 
           if run_event != "replay":
@@ -497,11 +554,44 @@ jobs:
           progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
           progress["latest_workers"] = worker_state
           progress["completed_shards"] = sorted(completed)
+          progress["enrich_mode"] = target_mode
+          if target_mode == "initial_fixed":
+              # A task workflow already in flight during the source-first
+              # rollout may have used live mode. Accept one homogeneous legacy
+              # batch, but require exact equality for every new fixed-mode batch.
+              if reported_target_mode_values and missing_target_mode_workers:
+                  pause_reason = "mixed-legacy-and-watermarked-worker-summaries"
+              elif len(set(reported_target_mode_values)) > 1:
+                  pause_reason = "mixed-fixed-and-live-worker-modes"
+              elif reported_target_mode_values and reported_target_mode_values[0] == "fixed":
+                  if len(reported_target_values) != len(worker_state):
+                      pause_reason = "missing-fixed-worker-watermark"
+                  elif any(value != target_max_id for value in reported_target_values):
+                      pause_reason = "worker-reported-watermark-mismatch"
+              elif reported_target_mode_values and reported_target_mode_values[0] == "live":
+                  progress["last_legacy_live_mode_run_id"] = run_id
+              elif reported_target_values or missing_target_workers:
+                  progress["last_legacy_unmarked_run_id"] = run_id
+              progress["initial_target_max_id"] = target_max_id
+          else:
+              if reported_target_mode_values and missing_target_mode_workers:
+                  pause_reason = "mixed-maintenance-and-legacy-worker-summaries"
+              elif any(value != "live" for value in reported_target_mode_values):
+                  pause_reason = "maintenance-worker-did-not-use-live-watermark"
+              if reported_target_values:
+                  progress["latest_live_max_id"] = max(reported_target_values)
 
           if pause_reason:
               progress["status"] = "paused"
               progress["last_pause_reason"] = pause_reason
               dispatch = False
+          elif target_mode == "maintenance":
+              # The journal cooldown keeps full-profile reads bounded while
+              # the rolling cursor continues to include newly discovered IDs.
+              progress["status"] = "running"
+              progress["last_pause_reason"] = None
+              progress["completed_shards"] = []
+              dispatch = True
           elif len(completed) == 10:
               # Worker summaries alone cannot satisfy final acceptance. This
               # controller has no all-shard Neon reconciliation, persisted-
