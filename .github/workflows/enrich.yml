@@ -67,7 +67,7 @@ jobs:
           print("enabled=" + str(enabled).lower())
           print("completed_shards=," + ",".join(str(item) for item in sorted(set(completed))) + ",")
           print("target_mode=" + target["mode"])
-          print("target_max_id=" + str(target["initial_target_max_id"])
+          print("target_max_id=" + str(target["initial_target_max_id"]))
           PY
       - name: Report continuation mode
         run: echo "ENRICH_CONTINUATION=${{ inputs.continue_chain || false }}"
