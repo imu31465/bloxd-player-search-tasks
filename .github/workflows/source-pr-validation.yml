@@ -167,8 +167,12 @@ jobs:
                   "describe_profile_changes" in sweep
                   and "profile_changes_" in sweep
               ),
-              "observable webhook delivery": (
-                  "discord notify delivered (HTTP " in notifier
+              "observable webhook delivery (HTTP status + message ID)": (
+                  (
+                      "discord notify delivered (HTTP " in notifier
+                      or "discord notify delivered (message_id=" in notifier
+                  )
+                  and "HTTP {resp.status}" in notifier
                   and "DISCORD_WEBHOOK_URL is not configured" in notifier
               ),
               "profile-change report tests": Path(
