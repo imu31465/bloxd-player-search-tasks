@@ -192,6 +192,7 @@ def _self_test() -> None:
 
     incomplete = dict(ready)
     incomplete["status"] = "running"
+    incomplete["enrich_mode"] = "initial_fixed"
     try:
         transition_to_maintenance(incomplete, maintenance)
     except ValueError:
