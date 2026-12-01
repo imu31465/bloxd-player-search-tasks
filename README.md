@@ -2822,3 +2822,17 @@ Continuation controller #652 / [46628269045](https://github.com/imu31465/bloxd-p
 All ten cycles still start at boundary **242,336** and remain `wrapped=false` / `completed=false`. Current worker cursors are approximately 1.42–1.44 million, below the current Census maximum 5,210,809. The single HTTP502 retry is unresolved. The 20-worker PR [#4](https://github.com/imu31465/bloxd-player-search-tasks/pull/4) remains Draft and unauthorized. Production stays at ten workers, cap400, sleep0.7, batch25, public GitHub-hosted runners only, with no paid usage or billing changes.
 
 Full acceptance still requires every worker to pass the latest maximum, wrap below 242,336 and revisit the boundary; all pending/error/ambiguous outcomes resolved; final four-shard read-only reconciliation and persisted-cursor parity with zero missing rows/orphan snapshots; exact current-source public validation; successful live Discord delivery; and no active/queued writers or controllers. Do not set `status=completed` before every condition is independently proven.
+
+
+## Initial full-refresh watermark and rolling maintenance — 2026-12-02
+
+The initial full-profile refresh now has a finite, immutable target. Census keeps increasing the live maximum ID, so the first-pass completion target must not follow that moving value.
+
+- `ENRICH_TARGET.json` pins the initial generation to **ID 5,255,705**, from finalized Census **#74** (run `46679499575`, finalized 2026-12-01 15:39:40 UTC).
+- In `mode: initial_fixed`, each of the ten workers passes `--target-max-id 5255705`. The source query is constrained to `Player.id <= 5,255,705`, and cursor wrap uses the same bound. The value is immutable for this generation; later Census runs do not extend it.
+- IDs above the fixed target are deliberately excluded from the first generation. The controller stops at `final_verification_required` after all ten workers complete their fixed-target pass and low-ID boundary revisit. This is not final acceptance by itself: the four-shard read-only reconciliation, cursor parity, and unresolved journal/pending checks remain required.
+- Only after that independent acceptance, change `ENRICH_TARGET.json` to `mode: maintenance` and set `maintenance_authorized_at` to the acceptance timestamp. The controller then reuses each persisted next cursor (without resetting or hand-editing it) and starts a rolling maintenance generation.
+- In maintenance mode the workflow omits `--target-max-id`; each worker uses the current live DB maximum and the controller never declares a moving-frontier pass permanently complete. The 24-hour success journal cooldown keeps already-refreshed profiles from being fetched again immediately; new IDs and profiles whose cooldown expires are picked up as the cursor advances.
+- The initial target and its Census provenance remain recorded after the transition. Progress separately reports the latest live maximum observed by maintenance runs.
+
+Production pacing is intentionally unchanged: **10 workers, 400 fetches/worker/run, 0.7-second pacing, 25-profile DB batches, public GitHub-hosted runners, free-only services**. This change does not enable the disabled 20-worker prototype.
