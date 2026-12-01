@@ -386,6 +386,8 @@ jobs:
           worker_state = {}
           reported_target_values = []
           missing_target_workers = []
+          reported_target_mode_values = []
+          missing_target_mode_workers = []
           pause_reason = None
 
           for shard in active:
@@ -425,15 +427,22 @@ jobs:
               )
               target_match = re.search(r"target_max_id=(\d+)", line)
               worker_target_max_id = int(target_match.group(1)) if target_match else None
+              target_mode_match = re.search(r"target_mode=(fixed|live)", line)
+              worker_target_mode = target_mode_match.group(1) if target_mode_match else None
               if worker_target_max_id is None:
                   missing_target_workers.append(shard)
               else:
                   reported_target_values.append(worker_target_max_id)
+              if worker_target_mode is None:
+                  missing_target_mode_workers.append(shard)
+              else:
+                  reported_target_mode_values.append(worker_target_mode)
 
               worker_state[str(shard)] = {
                   "cursor_start": start,
                   "cursor_end": end,
                   "target_max_id": worker_target_max_id,
+                  "target_mode": worker_target_mode,
                   "err": err_count,
                   "probe429": probe429_count,
                   "pending": pending_count,
@@ -547,18 +556,30 @@ jobs:
           progress["completed_shards"] = sorted(completed)
           progress["enrich_mode"] = target_mode
           if target_mode == "initial_fixed":
-              # One pre-deployment run may still be in flight when the new
-              # workflow is merged. Allow an all-legacy summary set once; all
-              # subsequent worker summaries must carry the exact watermark.
-              if reported_target_values and missing_target_workers:
+              # A task workflow already in flight during the source-first
+              # rollout may have used live mode. Accept one homogeneous legacy
+              # batch, but require exact equality for every new fixed-mode batch.
+              if reported_target_mode_values and missing_target_mode_workers:
                   pause_reason = "mixed-legacy-and-watermarked-worker-summaries"
-              elif any(value != target_max_id for value in reported_target_values):
-                  pause_reason = "worker-reported-watermark-mismatch"
-              if missing_target_workers and not reported_target_values:
-                  progress["last_legacy_unwatermarked_run_id"] = run_id
+              elif len(set(reported_target_mode_values)) > 1:
+                  pause_reason = "mixed-fixed-and-live-worker-modes"
+              elif reported_target_mode_values and reported_target_mode_values[0] == "fixed":
+                  if len(reported_target_values) != len(worker_state):
+                      pause_reason = "missing-fixed-worker-watermark"
+                  elif any(value != target_max_id for value in reported_target_values):
+                      pause_reason = "worker-reported-watermark-mismatch"
+              elif reported_target_mode_values and reported_target_mode_values[0] == "live":
+                  progress["last_legacy_live_mode_run_id"] = run_id
+              elif reported_target_values or missing_target_workers:
+                  progress["last_legacy_unmarked_run_id"] = run_id
               progress["initial_target_max_id"] = target_max_id
-          elif reported_target_values:
-              progress["latest_live_max_id"] = max(reported_target_values)
+          else:
+              if reported_target_mode_values and missing_target_mode_workers:
+                  pause_reason = "mixed-maintenance-and-legacy-worker-summaries"
+              elif any(value != "live" for value in reported_target_mode_values):
+                  pause_reason = "maintenance-worker-did-not-use-live-watermark"
+              if reported_target_values:
+                  progress["latest_live_max_id"] = max(reported_target_values)
 
           if pause_reason:
               progress["status"] = "paused"
