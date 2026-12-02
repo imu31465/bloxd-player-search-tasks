@@ -1,5 +1,5 @@
 {
-  "source_sha": "6050645a598688cf9e1db574004bde32628fad42",
-  "purpose": "Validate the final exact PR #22 head for compact aggregate-only Discord notification changes in Enrich and Sweep.",
+  "source_sha": "fbdeba6f448ba5cad1ead04d8e22c4b34a120c7f",
+  "purpose": "Validate the exact current private source runner HEAD after the fixed/live watermark label change.",
   "note": "Public GitHub-hosted candidate-validation workflow only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes, no private-repository Actions, no paid runners, no billing or spending-control changes."
 }
