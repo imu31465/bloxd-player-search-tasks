@@ -2836,3 +2836,25 @@ The initial full-profile refresh now has a finite, immutable target. Census keep
 - The initial target and its Census provenance remain recorded after the transition. Progress separately reports the latest live maximum observed by maintenance runs.
 
 Production pacing is intentionally unchanged: **10 workers, 400 fetches/worker/run, 0.7-second pacing, 25-profile DB batches, public GitHub-hosted runners, free-only services**. This change does not enable the disabled 20-worker prototype.
+
+
+## Latest live checkpoint — 2026-12-02 (Enrich #559 / notification PR #22)
+
+### Enrichment resumed after the single pending-ID pause
+
+- Enrich #558 completed all ten worker jobs, but worker 0 retained one pending profile and the continuation controller paused with `worker-0-has-pending-without-safe-retry`. No cursor or production database state was edited manually.
+- The existing controller/recovery chain subsequently resumed the fixed-target pass. Enrich #559 / [run 46869736865](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46869736865) completed successfully with all ten workers.
+- Exact run #559 totals from the ten worker logs: **4,000 successful profile fetches, 4,000 snapshots, 4,000 changed profiles, 8 gone profiles, 0 fetch errors, and 266 cooldown skips**. The remaining **5,726 pending candidates** are the expected bounded fetch-cap remainder (400 fetches per worker/run), not a failed run. All ten Discord deliveries returned **HTTP 200**.
+- Run #559's prepare and workers pinned source runner SHA `fbdeba6f448ba5cad1ead04d8e22c4b34a120c7f`; it started before the notification PR was merged. Keep the production pacing at ten workers, `--fetch-cap 400`, `--sleep 0.7`, and `--write-batch-size 25`.
+
+### Compact profile-update notification merged
+
+- Source PR [#22](https://github.com/imu31465/bloxd-player-search/pull/22) was merged into the private `runner` branch at **`ec2e26b30d9e9400b513b22c62c07042e6bcded7`** on 2026-12-02 11:26:16 UTC. The source repository's `main` branch was intentionally left unchanged.
+- The PR changes Enrich and manual Sweep embeds to aggregate-only counts: updated, changed, and errors; gone/pending appear only when nonzero. Player-level detail remains exclusively in the `profile_changes_*.txt` attachment. It does not change profile-fetching, cursor, rate-limit, or database-write behavior.
+- Exact PR head `6050645a598688cf9e1db574004bde32628fad42` passed the public candidate-validation run [#29](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46815665481): compileall, **86 unit/SQLite tests**, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon was used by validation.
+- The final merge commit is the new runner HEAD. The next Enrich prepare job must be checked for exact pin `ec2e26b30d9e9400b513b22c62c07042e6bcded7` before treating the compact notification as active in live reports.
+
+### Current controller ownership
+
+- At this checkpoint `ENRICH_PROGRESS.json` is `running`, `last_run_id=46869736865`, with immutable first-pass target **5,255,705**. The ten cycles remain in progress; this is not full-refresh acceptance.
+- Continuation controller [#740](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46870955695) is waiting for the active Census #84 writer window; controller #741 is queued behind the same concurrency group. Do not dispatch another Enrich writer or query production Neon while the Census/controller chain is active. Let the controller own the next dispatch and verify its exact pinned runner SHA from the next prepare log.
