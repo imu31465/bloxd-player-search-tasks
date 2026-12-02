@@ -1,0 +1,839 @@
+name: enrich-20-worker-prototype-controller
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: enrich-20-worker-prototype-controller
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  continue:
+    # Prototype-only controller: keep all runtime dispatch paths disabled.
+    if: false
+    runs-on: ubuntu-latest
+    # Recent measured writer durations: sweep #18 35m52s, census #19 17m05s.
+    # Allow a delayed writer chain to finish without abandoning this controller.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Test overdue census recovery guard
+        run: python3 .github/scripts/census_recovery_guard.py --self-test
+
+      - name: Test partition migration guard
+        run: python3 .github/scripts/enrich_partition_transition.py --self-test
+
+      - name: Download exact gate and worker logs by job ID
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/enrich-run-logs
+
+          # workflow_run is the fast path. Keep the five-minute poll independent:
+          # it also resumes an idle enrichment chain when a bot-dispatched
+          # recovery writer's completion event is delayed or omitted.
+          if [[ -z "${RUN_ID}" ]]; then
+            # A GITHUB_TOKEN-dispatched controller may start just before the
+            # parent enrich workflow reaches its final completed state. Wait
+            # briefly so the completion is visible to the Actions API query.
+            if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+              sleep 20
+            fi
+            python3 - <<'PY' > /tmp/enrich-run-logs/selected-run.txt
+          import json
+          import os
+          import re
+          import urllib.request
+          from datetime import datetime, timezone
+          from pathlib import Path
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          last_run_id = int(progress.get("last_run_id") or 0)
+          repo = os.environ["REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          url = f"https://api.github.com/repos/{repo}/actions/runs?per_page=100"
+          request = urllib.request.Request(url, headers={
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          })
+          with urllib.request.urlopen(request, timeout=20) as response:
+              data = json.load(response)
+          runs = data.get("workflow_runs", [])
+          pending = sorted(
+              (run for run in runs
+               if int(run.get("workflow_id", 0)) == 426133266
+               and int(run.get("id", 0)) > last_run_id),
+              key=lambda run: (run.get("run_number", 0), run.get("id", 0)),
+          )
+
+          if pending:
+              # Never dispatch around a queued/in-progress enrich run. It may
+              # already be the next batch or another delivery of the same one.
+              if pending[0].get("status") != "completed":
+                  raise SystemExit(0)
+              run = pending[0]
+              print(f"{run['id']} {run.get('event', '')} {run.get('conclusion', '')}")
+              raise SystemExit(0)
+
+          # A five-minute controller poll also resumes a running chain after
+          # the scheduled census writer has had its reserved slot.
+          # Writers share player-search-writers, so don't race or starve them.
+          # Recover only the exact stale pause produced by the old hard-coded
+          # fetch-cap parser. Do not auto-resume pauses caused by real errors.
+          pause_reason = str(progress.get("last_pause_reason") or "")
+          stale_cap_pause = bool(
+              progress.get("status") == "paused"
+              and pause_reason.startswith("worker-")
+              and "-aborted-fetch cap " in pause_reason
+              and pause_reason.endswith(" reached")
+              and pause_reason.split("-aborted-fetch cap ", 1)[1][:-8].isdigit()
+          )
+          if stale_cap_pause:
+              progress["status"] = "running"
+              progress["last_pause_reason"] = None
+              progress["last_automatic_resume_reason"] = "fetch-cap-parser-compatibility"
+              progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+              Path("ENRICH_PROGRESS.json").write_text(
+                  json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
+                  encoding="utf-8",
+              )
+
+          if progress.get("status") != "running":
+              raise SystemExit(0)
+          active_writer_ids = {426133178, 426133230, 426133266}
+          active = [
+              run for run in runs
+              if int(run.get("workflow_id", 0)) in active_writer_ids
+              and run.get("status") in {"queued", "in_progress", "waiting", "requested"}
+          ]
+          if active:
+              raise SystemExit(0)
+
+          from datetime import datetime, timezone
+          now = datetime.now(timezone.utc)
+          upcoming = []
+          for minute in (47,):  # hourly census reservation (UTC)
+              slot = now.replace(minute=minute, second=0, microsecond=0)
+              if slot <= now:
+                  slot = slot.replace(hour=slot.hour)  # keep timezone-aware value
+                  from datetime import timedelta
+                  slot += timedelta(hours=1)
+              upcoming.append((slot - now).total_seconds() / 60)
+          minutes_to_writer = min(upcoming)
+          # Do not exit just because the reserved :47 writer slot is near.
+          # The downstream "Wait for a safe census/sweep writer window" step
+          # has its own 15-minute pre/post-slot guard and polls active writers
+          # until a safe interval opens. Exiting here bypassed that wait-loop
+          # and relied only on another five-minute schedule delivery.
+          print(
+              f"0 schedule-resume running {minutes_to_writer:.1f}m-to-writer; "
+              "downstream writer guard will wait for the safe window"
+          )
+          PY
+            if [[ ! -s /tmp/enrich-run-logs/selected-run.txt ]]; then
+              echo "dispatch=false" >> "$GITHUB_OUTPUT"
+              echo "No completed unprocessed enrich run."
+              exit 0
+            fi
+            read -r RUN_ID RUN_EVENT RUN_CONCLUSION < /tmp/enrich-run-logs/selected-run.txt
+          fi
+          export RUN_ID RUN_EVENT RUN_CONCLUSION RUN_WORKFLOW_ID
+          if [[ "${RUN_WORKFLOW_ID}" == "426133178" || "${RUN_WORKFLOW_ID}" == "426133230" ]]; then
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          resume = progress.get("status") == "running"
+          print("dispatch=" + str(resume).lower())
+          print("reason=external-writer-completed" if resume else "reason=full-pass-not-running")
+          PY
+            exit 0
+          fi
+          if [[ "${RUN_ID}" == "0" && "${RUN_EVENT}" == "schedule-resume" ]]; then
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+            echo "reason=resume-idle-enrichment"
+            exit 0
+          fi
+          last_processed="$(python3 -c 'import json; print(json.load(open("ENRICH_PROGRESS.json", encoding="utf-8")).get("last_run_id") or 0)')"
+          if [[ "${RUN_ID}" -le "${last_processed}" ]]; then
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+            echo "Enrich run ${RUN_ID} was already recorded; skipping duplicate event."
+            exit 0
+          fi
+          echo "Processing enrich run ${RUN_ID} (event: ${RUN_EVENT}, conclusion: ${RUN_CONCLUSION})"
+          if [[ "${RUN_CONCLUSION}" != "success" ]]; then
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          path = Path("ENRICH_PROGRESS.json")
+          progress = json.loads(path.read_text(encoding="utf-8"))
+          run_id = int(os.environ["RUN_ID"])
+          failures = int(progress.get("consecutive_workflow_failures", 0)) + 1
+          progress["last_run_id"] = run_id
+          progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+          progress["consecutive_workflow_failures"] = failures
+          progress["last_failed_run"] = {
+              "run_id": run_id,
+              "event": os.environ.get("RUN_EVENT", ""),
+              "conclusion": os.environ.get("RUN_CONCLUSION", ""),
+              "consecutive_failures": failures,
+          }
+          if failures > 3:
+              progress["status"] = "paused"
+              progress["last_pause_reason"] = "consecutive-enrich-workflow-failures"
+              dispatch = False
+          else:
+              # Completed jobs may already have committed part of their work.
+              # Their DB cursors are authoritative; a fresh bounded run resumes
+              # each worker independently and safely retries any uncommitted IDs.
+              progress["status"] = "running"
+              progress["last_pause_reason"] = None
+              dispatch = True
+          path.write_text(json.dumps(progress, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("dispatch=" + str(dispatch).lower())
+          print("reason=" + progress["status"])
+          print("run_id=" + str(run_id))
+          PY
+            exit 0
+          fi
+          echo "Processing enrich run ${RUN_ID} (event: ${RUN_EVENT})"
+          curl --fail --silent --show-error --location -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" -o /tmp/enrich-run-logs/jobs.json
+
+          python3 - <<'PY' > /tmp/enrich-run-logs/jobs.txt
+          import json
+          import re
+          from pathlib import Path
+          data = json.loads(Path("/tmp/enrich-run-logs/jobs.json").read_text(encoding="utf-8"))
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          worker_count = int(progress.get("worker_count", 5))
+          completed = set(progress.get("completed_shards", []))
+          expected_workers = set(range(worker_count)) - completed
+          jobs = data.get("jobs", [])
+          gates = [job for job in jobs if job.get("name") == "cutover-gate"]
+          workers = {}
+          for job in jobs:
+              match = re.fullmatch(r"drip \\((\\d+)\\)", job.get("name", ""))
+              if match:
+                  shard = int(match.group(1))
+                  if shard in expected_workers:
+                      workers[shard] = job["id"]
+          if len(gates) != 1 or set(workers) != expected_workers:
+              raise SystemExit(
+                  f"workflow run is missing the expected gate or active worker jobs; "
+                  f"expected={sorted(expected_workers)}, found={sorted(workers)}"
+              )
+          print("gate.txt " + str(gates[0]["id"]))
+          for shard in sorted(expected_workers):
+              print(f"drip-{shard}.txt {workers[shard]}")
+          PY
+
+          while read -r filename job_id; do
+            archive="/tmp/enrich-run-logs/${filename%.txt}.zip"
+            valid_archive=false
+            for attempt in $(seq 1 12); do
+              if curl --fail --silent --show-error --location -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPOSITORY}/actions/jobs/${job_id}/logs" -o "${archive}" \
+                && python3 -c 'import re, sys, zipfile; p=sys.argv[1]; data=open(p,"rb").read(); text=data.decode("utf-8-sig","replace"); ok=zipfile.is_zipfile(p) or any(re.match(r"^\d{4}-\d{2}-\d{2}T", line) for line in text.splitlines()[:20]); sys.exit(0 if ok else 1)' "${archive}"; then
+                valid_archive=true
+                break
+              fi
+              echo "Log archive for job ${job_id} is not ready (attempt ${attempt}/12); retrying in 5s." >&2
+              sleep 5
+            done
+            if [[ "${valid_archive}" != true ]]; then
+              echo "Unable to retrieve a valid ZIP log archive for job ${job_id}." >&2
+              head -c 1000 "${archive}" >&2 || true
+              exit 1
+            fi
+            python3 - "${archive}" "/tmp/enrich-run-logs/${filename}" <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+          archive, output = sys.argv[1:3]
+          if zipfile.is_zipfile(archive):
+              with zipfile.ZipFile(archive) as zf:
+                  members = [name for name in zf.namelist() if name.endswith(".txt")]
+                  if not members:
+                      raise SystemExit(f"job log archive has no .txt members: {archive}")
+                  content = chr(10).join(
+                      zf.read(name).decode("utf-8", errors="replace")
+                      for name in members
+                  )
+          else:
+              # GitHub may serve a single-job log as plain text instead of ZIP.
+              content = Path(archive).read_text(encoding="utf-8-sig", errors="replace")
+              if not content.strip():
+                  raise SystemExit(f"job log response is empty: {archive}")
+          Path(output).write_text(content, encoding="utf-8")
+          PY
+          done < /tmp/enrich-run-logs/jobs.txt
+
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          import re
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          root = Path("/tmp/enrich-run-logs")
+          progress_path = Path("ENRICH_PROGRESS.json")
+          progress = json.loads(progress_path.read_text(encoding="utf-8"))
+          worker_count = int(progress.get("worker_count", 5))
+          run_id = int(os.environ["RUN_ID"])
+          run_event = os.environ["RUN_EVENT"]
+
+          all_log_text = "\n".join(
+              path.read_text(encoding="utf-8", errors="replace")
+              for path in root.glob("*.txt")
+          )
+          # Manual force_ids runs are intentionally one-off and must not
+          # start an unattended full-corpus continuation chain.
+          progress.pop("consecutive_workflow_failures", None)
+          progress.pop("last_failed_run", None)
+
+          if run_event == "workflow_dispatch" and "ENRICH_CONTINUATION=true" not in all_log_text:
+              # Mark one-off/manual force-ID runs as observed but never let
+              # them advance the unattended full-corpus cursor chain.
+              progress["last_run_id"] = run_id
+              progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+              progress["last_ignored_run_reason"] = "manual-dispatch-not-auto-continuation"
+              progress_path.write_text(
+                  json.dumps(progress, indent=2, ensure_ascii=False) + "\n",
+                  encoding="utf-8",
+              )
+              print("dispatch=false")
+              print("reason=manual-dispatch-not-auto-continuation")
+              raise SystemExit(0)
+
+          if progress.get("status") == "completed":
+              print("dispatch=false")
+              print("reason=full-pass-already-complete")
+              raise SystemExit(0)
+
+          completed = set(progress.get("completed_shards", []))
+          active = sorted(set(range(worker_count)) - completed)
+          worker_state = {}
+          pause_reason = None
+
+          for shard in active:
+              log_path = root / f"drip-{shard}.txt"
+              if not log_path.is_file():
+                  pause_reason = f"missing-worker-log-{shard}"
+                  break
+              content = log_path.read_text(encoding="utf-8", errors="replace")
+              summaries = [
+                  line for line in content.splitlines()
+                  if "bloxd enrich:" in line
+                  and f"[mode=cursor shard={shard}/{worker_count}]" in line
+              ]
+              if len(summaries) != 1:
+                  pause_reason = f"missing-or-ambiguous-summary-{shard}"
+                  break
+              line = summaries[0]
+              cursor = re.search(r"cursor\s+(\d+)->(\d+)", line)
+              errors = re.search(r"\berr\s+(\d+)", line)
+              probe429 = re.search(r"\bprobe429\s+(\d+)", line)
+              pending = re.search(r"\bpending\s+(\d+)", line)
+              aborted = re.search(r"ABORTED \((.*)\)", line)
+              if cursor is None or errors is None:
+                  pause_reason = f"unparseable-summary-{shard}"
+                  break
+              start, end = (int(cursor.group(1)), int(cursor.group(2)))
+              err_count = int(errors.group(1))
+              probe429_count = int(probe429.group(1)) if probe429 else 0
+              pending_count = int(pending.group(1)) if pending else 0
+              abort_reason = aborted.group(1) if aborted else None
+              # Any configured numeric fetch cap is a normal bounded stop.
+              is_fetch_cap_abort = bool(
+                  abort_reason
+                  and abort_reason.startswith("fetch cap ")
+                  and abort_reason.endswith(" reached")
+                  and abort_reason[10:-8].isdigit()
+              )
+
+              worker_state[str(shard)] = {
+                  "cursor_start": start,
+                  "cursor_end": end,
+                  "err": err_count,
+                  "probe429": probe429_count,
+                  "pending": pending_count,
+                  "abort_reason": abort_reason,
+                  "summary": line.strip()[-1200:],
+              }
+
+              # Keep retry state per worker. A single transient profile-fetch
+              # failure must not strand the other workers or stop the
+              # full pass: cursor_end is the earliest unresolved ID and the
+              # next bounded run resumes there. Stop only when the same
+              # unresolved cursor fails repeatedly.
+              cycle = progress.setdefault("worker_cycles", {}).setdefault(
+                  str(shard),
+                  {"start_cursor": 242336, "wrapped": False, "completed": False},
+              )
+              # Probe 429s already received three in-script cooldown rounds.
+              # Retry the retained earliest cursor across bounded runs, and
+              # pause only after four consecutive runs fail at that same ID.
+              if probe429_count:
+                  if int(cycle.get("probe_retry_cursor", -1)) == end:
+                      probe_retry_count = int(cycle.get("probe_retry_count", 0)) + 1
+                  else:
+                      probe_retry_count = 1
+                  cycle["probe_retry_cursor"] = end
+                  cycle["probe_retry_count"] = probe_retry_count
+                  if probe_retry_count > 3:
+                      pause_reason = f"worker-{shard}-same-probe-cursor-429-{probe_retry_count}-runs"
+                      break
+              else:
+                  cycle.pop("probe_retry_cursor", None)
+                  cycle.pop("probe_retry_count", None)
+
+              if err_count:
+                  if int(cycle.get("retry_cursor", -1)) == end:
+                      retry_count = int(cycle.get("retry_count", 0)) + 1
+                  else:
+                      retry_count = 1
+                  cycle["retry_cursor"] = end
+                  cycle["retry_count"] = retry_count
+                  if retry_count > 3:
+                      pause_reason = f"worker-{shard}-same-cursor-failed-{retry_count}-runs"
+                      break
+              else:
+                  cycle.pop("retry_cursor", None)
+                  cycle.pop("retry_count", None)
+
+              worker_state[str(shard)]["retry_count"] = int(cycle.get("retry_count", 0))
+              probe_storm_abort = bool(
+                  probe429_count and abort_reason
+                  and abort_reason.startswith("probe 429 storm")
+              )
+              # A failed periodic re-mint after a batch of HTTP 502/429
+              # fetch failures is recoverable: the fetch script has already
+              # retained every unresolved ID in its cursor. Continue the
+              # chain and retry that cursor on a fresh runner. Only the
+              # per-cursor retry ceiling above may pause it.
+              retryable_remint_abort = bool(
+                  err_count and abort_reason
+                  and abort_reason.startswith("re-mint unavailable after retries")
+                  and int(cycle.get("retry_count", 0)) <= 3
+              )
+              if (abort_reason and not is_fetch_cap_abort
+                      and not probe_storm_abort and not retryable_remint_abort):
+                  pause_reason = f"worker-{shard}-aborted-{abort_reason}"
+                  break
+              if pending_count and not is_fetch_cap_abort:
+                  retryable_fetch_error = bool(
+                      err_count
+                      and (abort_reason is None or retryable_remint_abort)
+                      and int(cycle.get("retry_count", 0)) <= 3
+                  )
+                  retryable_probe429 = bool(
+                      probe429_count and probe_retry_count <= 3
+                      and (abort_reason is None or probe_storm_abort)
+                  )
+                  cooldown_deferred = bool(
+                      not err_count and not probe429_count
+                      and start == end and abort_reason is None
+                  )
+                  if cooldown_deferred:
+                      worker_state[str(shard)]["retry_deferred"] = True
+                  elif not (retryable_fetch_error or retryable_probe429):
+                      pause_reason = f"worker-{shard}-has-pending-without-safe-retry"
+                      break
+
+              # A first wrap only proves that IDs above the legacy
+              # high-watermark were exhausted. Continue from ID 1 until the
+              # cursor returns to the original 242336 boundary; this also
+              # covers the small set of unresolved rows below that old cursor.
+              cycle_start = int(cycle.get("start_cursor", 242336))
+              if end < cycle_start:
+                  cycle["wrapped"] = True
+              if (cycle.get("wrapped") and end >= cycle_start
+                      and err_count == 0 and probe429_count == 0
+                      and pending_count == 0):
+                  completed.add(shard)
+                  cycle["completed"] = True
+              progress["worker_cycles"][str(shard)] = cycle
+
+          progress["total_runs_observed"] = int(progress.get("total_runs_observed", 0)) + 1
+          progress["last_run_id"] = run_id
+          progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
+          progress["latest_workers"] = worker_state
+          progress["completed_shards"] = sorted(completed)
+
+          if pause_reason:
+              progress["status"] = "paused"
+              progress["last_pause_reason"] = pause_reason
+              dispatch = False
+          elif len(completed) == worker_count:
+              # Worker summaries alone cannot satisfy final acceptance. This
+              # controller has no all-shard Neon reconciliation, persisted-
+              # cursor parity check, or timestamp/snapshot proof for every
+              # historical fetch error. Stop the unattended chain at an
+              # explicit verification gate and let the planner set
+              # status=completed only after those independent checks pass.
+              progress["status"] = "final_verification_required"
+              progress["final_verification_required_at"] = datetime.now(timezone.utc).isoformat()
+              progress["last_pause_reason"] = "awaiting-final-four-shard-acceptance"
+              progress.pop("completed_at", None)
+              dispatch = False
+          else:
+              progress["status"] = "running"
+              progress["last_pause_reason"] = None
+              dispatch = True
+
+          progress_path.write_text(json.dumps(progress, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("dispatch=" + str(dispatch).lower())
+          print("completed_shards=" + ",".join(str(x) for x in sorted(completed)))
+          print("reason=" + (pause_reason or progress["status"]))
+          print("run_id=" + str(run_id))
+          PY
+
+      - name: Commit progress state
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ENRICH_PROGRESS.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update full-pass enrichment progress"
+            # Other independent task-repo commits (for example, validation
+            # workflow maintenance) can land while this run is parsing logs.
+            # Rebase the progress-only commit instead of abandoning the run
+            # when its first non-fast-forward push races with main.
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin HEAD:main; then
+                pushed=true
+                break
+              fi
+              echo "progress push raced with another main update (attempt $attempt/5); retrying"
+              sleep "$attempt"
+            done
+            if [[ "$pushed" != true ]]; then
+              echo "::error::Could not publish enrichment progress after five rebased push attempts."
+              exit 1
+            fi
+          fi
+
+      - name: Wait for a safe census/sweep writer window
+        id: writer-guard
+        if: ${{ steps.plan.outputs.dispatch == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The cron fallback is not always delivered promptly by GitHub.
+          # Stay alive for one safe window instead of dropping continuation
+          # after a single unsafe check near a reserved writer minute.
+          # Recent observed durations reached 35m52s for sweep #18 and 17m05s
+          # for census #19. The 80m wait deadline is bounded by the 90m job timeout;
+          # if writer reservations keep recurring, a later five-minute poll retries.
+          deadline=$(( $(date +%s) + 4800 ))
+          while true; do
+            if ! curl --fail --silent --show-error --location \
+              --connect-timeout 10 --max-time 30 \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${REPOSITORY}/actions/runs?per_page=100" \
+              -o /tmp/enrich-active-runs.json; then
+              echo "::warning::GitHub Actions runs API was unavailable; retrying the writer guard."
+              if (( $(date +%s) >= deadline )); then
+                echo "safe=false" >> "$GITHUB_OUTPUT"
+                echo "reason=wait-timeout:github-api-unavailable" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              sleep 60
+              continue
+            fi
+            result="$(python3 - <<'PY'
+          import json
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/enrich-active-runs.json").read_text(encoding="utf-8"))
+          writer_ids = {426133178, 426133230, 426133266}
+          active = [
+              run for run in data.get("workflow_runs", [])
+              if int(run.get("workflow_id", 0)) in writer_ids
+              and run.get("status") in {"queued", "in_progress", "waiting", "requested"}
+          ]
+          now = datetime.now(timezone.utc)
+          deltas = []
+          for minute in (47,):
+              slot = now.replace(minute=minute, second=0, microsecond=0)
+              if slot <= now:
+                  slot += timedelta(hours=1)
+              deltas.append((slot - now).total_seconds() / 60)
+          minutes_to_writer = min(deltas)
+          # GitHub delayed census delivery is not limited to a couple of minutes:
+          # census Run #21 was scheduled for 02:47 UTC but started at 02:57:35Z.
+          # Keep a 15-minute arrival grace so continuation cannot acquire the
+          # shared lock before a delayed reserved writer appears. Manual sweeps are checked above.
+          recent_slot_ages = []
+          for minute in (47,):
+              slot = now.replace(minute=minute, second=0, microsecond=0)
+              if slot > now:
+                  slot -= timedelta(hours=1)
+              recent_slot_ages.append((now - slot).total_seconds() / 60)
+          minutes_since_writer = min(recent_slot_ages)
+          if active:
+              print("false|another-writer-is-active-or-queued")
+          elif minutes_since_writer <= 15:
+              print(f"false|reserved-writer-arrival-grace-{minutes_since_writer:.1f}-minutes")
+          # Match the pre-dispatch selection guard to the wait-loop margin.
+          elif minutes_to_writer <= 15:
+              print(f"false|next-writer-slot-in-{minutes_to_writer:.1f}-minutes")
+          else:
+              print("true|no-active-writer-and-outside-reserved-slot")
+          PY
+          )"
+            safe="${result%%|*}"
+            reason="${result#*|}"
+            echo "writer guard: ${reason}"
+            if [[ "${safe}" == "true" ]]; then
+              echo "safe=true" >> "$GITHUB_OUTPUT"
+              echo "reason=${reason}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if (( $(date +%s) >= deadline )); then
+              echo "safe=false" >> "$GITHUB_OUTPUT"
+              echo "reason=wait-timeout:${reason}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 60
+          done
+
+      - name: Catch up completed enrichment runs before dispatch
+        id: catch-up
+        if: ${{ steps.plan.outputs.dispatch == 'true' && steps.writer-guard.outputs.safe == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPOSITORY}/actions/runs?per_page=100" \
+            -o /tmp/enrich-pending-runs.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
+          data = json.loads(Path("/tmp/enrich-pending-runs.json").read_text(encoding="utf-8"))
+          last_run_id = int(progress.get("last_run_id") or 0)
+          pending = [
+              run for run in data.get("workflow_runs", [])
+              if int(run.get("workflow_id", 0)) == 426133266
+              and int(run.get("id", 0)) > last_run_id
+              and run.get("status") == "completed"
+          ]
+          pending.sort(key=lambda run: (run.get("run_number", 0), run.get("id", 0)))
+          if pending:
+              print("pending=true")
+              print("oldest_pending_run_id=" + str(pending[0]["id"]))
+              print("oldest_pending_conclusion=" + str(pending[0].get("conclusion", "")))
+          else:
+              print("pending=false")
+          PY
+
+      - name: Requeue controller to process an older completed batch
+        if: ${{ steps.catch-up.outputs.pending == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: |
+          # Process the next saved cursor/log result before starting another
+          # enrichment writer. This closes the event-delivery race where a
+          # controller starts before a just-completed run appears in Actions.
+          gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-20-worker-prototype-controller.yml/dispatches" -f ref="${REF}"
+
+      - name: Recover overdue census before another enrichment writer
+        id: census-recovery
+        if: ${{ steps.plan.outcome == 'success' && steps.catch-up.outputs.pending != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            --connect-timeout 10 --max-time 30 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPOSITORY}/actions/runs?per_page=100" \
+            -o /tmp/census-recovery-runs.json
+          decision="$(python3 .github/scripts/census_recovery_guard.py /tmp/census-recovery-runs.json)"
+          due="${decision%%|*}"
+          reason="${decision#*|}"
+          echo "census recovery decision: ${reason}"
+          echo "due=${due}" >> "$GITHUB_OUTPUT"
+          if [[ "${due}" == "true" ]]; then
+            gh api --method POST "repos/${REPOSITORY}/actions/workflows/census.yml/dispatches" \
+              -f ref="${REF}" -f 'inputs[window]=0'
+            echo "dispatched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dispatched=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Migrate partition progress after all legacy writers drain
+        id: partition-migration
+        if: ${{ steps.plan.outputs.dispatch == 'true' && steps.writer-guard.outputs.safe == 'true' && steps.catch-up.outputs.pending != 'true' && steps.census-recovery.outputs.dispatched != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            --connect-timeout 10 --max-time 30 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPOSITORY}/actions/runs?per_page=100" \
+            -o /tmp/partition-active-runs.json
+          python3 - <<'PY' > /tmp/partition-migration-result.txt
+          import json
+          import os
+          import subprocess
+          import sys
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          data = json.loads(Path("/tmp/partition-active-runs.json").read_text(encoding="utf-8"))
+          writer_ids = {426133178, 426133230, 426133266}
+          active = [
+              run for run in data.get("workflow_runs", [])
+              if int(run.get("workflow_id", 0)) in writer_ids
+              and run.get("status") in {"queued", "in_progress", "waiting", "requested"}
+          ]
+          now = datetime.now(timezone.utc)
+          next_slot = now.replace(minute=47, second=0, microsecond=0)
+          if next_slot <= now:
+              next_slot += timedelta(hours=1)
+          previous_slot = next_slot - timedelta(hours=1)
+          minutes_to_slot = (next_slot - now).total_seconds() / 60
+          minutes_since_slot = (now - previous_slot).total_seconds() / 60
+
+          if active:
+              print("migrated=false")
+              print("reason=writer-active-or-queued")
+              raise SystemExit(0)
+          if minutes_since_slot <= 15 or minutes_to_slot <= 15:
+              print("migrated=false")
+              print("reason=reserved-census-window")
+              raise SystemExit(0)
+
+          install = subprocess.run(
+              [
+                  sys.executable,
+                  "-m",
+                  "pip",
+                  "install",
+                  "psycopg[binary]>=3.2,<4",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+          )
+          if install.returncode:
+              raise SystemExit(install.stderr.strip() or "psycopg install failed")
+
+          parity = subprocess.run(
+              [
+                  sys.executable,
+                  ".github/scripts/verify_enrich_cursor_parity.py",
+                  "--verify",
+                  "ENRICH_PARTITION_CONFIG.json",
+                  "ENRICH_PROGRESS.json",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+              env={**os.environ, "DATABASE_URL": os.environ.get("DATABASE_URL", "")},
+          )
+          if parity.returncode:
+              raise SystemExit(
+                  parity.stderr.strip()
+                  or "read-only persisted cursor parity failed; migration refused"
+              )
+          print(parity.stdout.strip())
+
+          result = subprocess.run(
+              [
+                  sys.executable,
+                  ".github/scripts/enrich_partition_transition.py",
+                  "--migrate",
+                  "ENRICH_PARTITION_CONFIG.json",
+                  "ENRICH_PROGRESS.json",
+              ],
+              check=False,
+              capture_output=True,
+              text=True,
+          )
+          if result.returncode:
+              raise SystemExit(result.stderr.strip() or "partition migration failed closed")
+          print(result.stdout.strip())
+          print("migrated=true")
+          PY
+          cat /tmp/partition-migration-result.txt >> "$GITHUB_OUTPUT"
+          migrated="$(grep '^migrated=' /tmp/partition-migration-result.txt | tail -n1 | cut -d= -f2)"
+          if [[ "$migrated" != "true" ]]; then
+            echo "Partition migration deferred; no new writer will be dispatched."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ENRICH_PROGRESS.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Migrate enrichment progress to ten workers"
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              git fetch origin "${GITHUB_REF_NAME}"
+              git rebase "origin/${GITHUB_REF_NAME}"
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                pushed=true
+                break
+              fi
+              echo "migration progress push raced (attempt ${attempt}/5); retrying"
+              sleep "${attempt}"
+            done
+            if [[ "$pushed" != true ]]; then
+              echo "::error::Could not publish partition migration progress after five attempts."
+              exit 1
+            fi
+          fi
+
+      - name: Dispatch the next bounded pass
+        if: ${{ steps.plan.outputs.dispatch == 'true' && steps.writer-guard.outputs.safe == 'true' && steps.catch-up.outputs.pending != 'true' && steps.census-recovery.outputs.dispatched != 'true' && steps.partition-migration.outputs.migrated == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: |
+          gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-20-worker-prototype.yml/dispatches" -f ref="${REF}" -f inputs[continue_chain]=true

@@ -1,0 +1,297 @@
+name: enrich-20-worker-prototype
+run-name: "10-to-20 cursor refinement prototype (writer disabled)"
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: enrich-20-worker-prototype
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  cutover-gate:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.read.outputs.enabled }}
+      completed_shards: ${{ steps.read.outputs.completed_shards }}
+      shard_count: ${{ steps.read.outputs.shard_count }}
+      shards: ${{ steps.read.outputs.shards }}
+      max_parallel: ${{ steps.read.outputs.max_parallel }}
+      cursor_namespace: ${{ steps.read.outputs.cursor_namespace }}
+      migration_from_count: ${{ steps.read.outputs.migration_from_count }}
+      migration_from_namespace: ${{ steps.read.outputs.migration_from_namespace }}
+      inspection_limit: ${{ steps.read.outputs.inspection_limit }}
+      fetch_cap: ${{ steps.read.outputs.fetch_cap }}
+      sleep_seconds: ${{ steps.read.outputs.sleep_seconds }}
+      write_batch_size: ${{ steps.read.outputs.write_batch_size }}
+      source_sha: ${{ steps.read.outputs.source_sha }}
+      writer_authorized: ${{ steps.read.outputs.writer_authorized }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read prototype partition config and fail closed on unprepared migration
+        id: read
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          state = json.loads(Path("CUTOVER.json").read_text(encoding="utf-8"))
+          enabled = state.get("enabled") if isinstance(state, dict) else None
+          if not isinstance(enabled, bool):
+              raise SystemExit("CUTOVER.json must contain a boolean enabled field")
+          config = json.loads(Path("ENRICH_PARTITION_CONFIG.json").read_text(encoding="utf-8"))
+          if config.get("mode") != "prototype":
+              raise SystemExit("prototype workflow must never be used as production config")
+          worker_count = int(config.get("worker_count", 0))
+          max_parallel = int(config.get("max_parallel", 0))
+          migration_from_count = int(config.get("migration_from_count", 0))
+          if worker_count < 1 or max_parallel != worker_count:
+              raise SystemExit("worker_count and max_parallel must be positive and equal")
+          if migration_from_count < 1 or worker_count <= migration_from_count or worker_count % migration_from_count:
+              raise SystemExit("target partition count must be a strict integer multiple of source count")
+          cursor_namespace = config.get("cursor_namespace")
+          migration_from_namespace = config.get("migration_from_namespace")
+          if not isinstance(cursor_namespace, str) or not isinstance(migration_from_namespace, str) or cursor_namespace == migration_from_namespace:
+              raise SystemExit("source and target cursor namespaces must differ")
+          source_sha = config.get("source_sha")
+          if not isinstance(source_sha, str) or len(source_sha) != 40 or any(ch not in "0123456789abcdef" for ch in source_sha):
+              raise SystemExit("source_sha must be a full lowercase Git SHA")
+          inspection_limit = int(config.get("inspection_limit", 0))
+          fetch_cap = int(config.get("fetch_cap", 0))
+          sleep_seconds = float(config.get("sleep_seconds", 0))
+          write_batch_size = int(config.get("write_batch_size", 0))
+          if inspection_limit < 1 or fetch_cap < 1 or sleep_seconds <= 0 or write_batch_size < 1:
+              raise SystemExit("inspection, fetch, pacing and DB batch settings must be positive")
+          progress_path = Path("ENRICH_PROGRESS.json")
+          progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.exists() else {}
+          progress_workers = int(progress.get("worker_count", migration_from_count))
+          if progress_workers not in {migration_from_count, worker_count}:
+              raise SystemExit("progress worker count must match the declared source or target partition count")
+          if progress_workers == worker_count and progress.get("cursor_namespace", cursor_namespace) != cursor_namespace:
+              raise SystemExit("already-migrated progress must use the target cursor namespace")
+          completed = progress.get("completed_shards", [])
+          if not isinstance(completed, list) or any(not isinstance(x, int) or x < 0 or x >= worker_count for x in completed):
+              raise SystemExit("completed_shards contains an invalid worker index")
+          print("enabled=" + str(enabled).lower())
+          print("completed_shards=," + ",".join(str(x) for x in sorted(set(completed))) + ",")
+          print("shard_count=" + str(worker_count))
+          print("shards=" + json.dumps(list(range(worker_count))))
+          print("max_parallel=" + str(max_parallel))
+          print("cursor_namespace=" + cursor_namespace)
+          print("migration_from_count=" + str(migration_from_count))
+          print("migration_from_namespace=" + migration_from_namespace)
+          print("inspection_limit=" + str(inspection_limit))
+          print("fetch_cap=" + str(fetch_cap))
+          print("sleep_seconds=" + str(sleep_seconds))
+          print("write_batch_size=" + str(write_batch_size))
+          print("source_sha=" + source_sha)
+          print("writer_authorized=false")
+          PY
+      - name: Report continuation mode
+        run: echo "ENRICH_CONTINUATION=${{ inputs.continue_chain || false }}"
+  prepare:
+    needs: cutover-gate
+    if: ${{ needs.cutover-gate.outputs.enabled == 'true' && needs.cutover-gate.outputs.writer_authorized == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      source_sha: ${{ needs.cutover-gate.outputs.source_sha }}
+    steps:
+      - name: Resolve and checkout the exact validated private source revision
+        id: source
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          SOURCE_SHA: ${{ needs.cutover-gate.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git clone --depth 1 --branch runner --filter=blob:none --sparse \
+            git@github.com:imu31465/bloxd-player-search.git src
+          git -C src fetch --depth 1 origin "$SOURCE_SHA"
+          git -C src checkout --detach "$SOURCE_SHA"
+          rm -f ~/.ssh/id_ed25519
+          unset DEPLOY_KEY
+          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Pinned exact source SHA: $SOURCE_SHA"
+
+  drip:
+    needs: [cutover-gate, prepare]
+    if: ${{ needs.cutover-gate.outputs.enabled == 'true' && needs.cutover-gate.outputs.writer_authorized == 'true' }}
+    env:
+      SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.cutover-gate.outputs.max_parallel) }}
+      matrix:
+        shard: ${{ fromJSON(needs.cutover-gate.outputs.shards) }}
+    steps:
+      - name: Clone task sources at the pinned runner revision
+        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git clone --depth 1 --branch runner --filter=blob:none --sparse \
+            git@github.com:imu31465/bloxd-player-search.git src
+          git -C src fetch --depth 1 origin "$SOURCE_SHA"
+          git -C src checkout --detach "$SOURCE_SHA"
+          # Sparse checkout may lazily fetch filtered blobs from the private
+          # promisor remote, so keep the deploy key until it has completed.
+          git -C src sparse-checkout set --no-cone '/tools/' '/app.py' '/sharding.py' '/requirements.txt' '/cosmetics_codec.py' '/cosmetics_dictionary.json'
+          rm -f ~/.ssh/id_ed25519
+          unset DEPLOY_KEY
+
+      - uses: actions/setup-python@v5
+        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: src/requirements.txt
+
+      - name: Install dependencies
+        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
+        run: pip install -r src/requirements.txt
+
+      - name: Resolve live SP token (bloxd.io redeploy rotation)
+        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
+        # Each independent runner resolves and validates its own token. Values
+        # are masked and never written to the job summary or public log.
+        continue-on-error: true
+        working-directory: src
+        run: |
+          SP=$(python tools/fetch_sp_token.py | head -n1 | tr -d '[:space:]') || SP=""
+          if [ -z "$SP" ] || [ "${#SP}" -ne 60 ]; then
+            echo "static path unusable; installing playwright for the browser fallback"
+            pip install --quiet playwright
+            SP=$(python tools/fetch_sp_token.py | head -n1 | tr -d '[:space:]') || SP=""
+          fi
+          if [ -n "$SP" ] && [ "${#SP}" -eq 60 ]; then
+            echo "live SP token resolved (length ${#SP})"
+            echo "::add-mask::$SP"
+            echo "BLOXD_3PSIDMCSP=$SP" >> "$GITHUB_ENV"
+          else
+            echo "SP token resolution failed; app.py will derive live or use the committed fallback"
+          fi
+
+      - name: Drip refresh partition ${{ matrix.shard }}/${{ needs.cutover-gate.outputs.shard_count }}
+        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
+        env:
+          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
+          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
+          SHARD_COUNT: ${{ needs.cutover-gate.outputs.shard_count }}
+          CURSOR_NAMESPACE: ${{ needs.cutover-gate.outputs.cursor_namespace }}
+          MIGRATION_FROM_COUNT: ${{ needs.cutover-gate.outputs.migration_from_count }}
+          MIGRATION_FROM_NAMESPACE: ${{ needs.cutover-gate.outputs.migration_from_namespace }}
+          INSPECTION_LIMIT: ${{ needs.cutover-gate.outputs.inspection_limit }}
+          FETCH_CAP: ${{ needs.cutover-gate.outputs.fetch_cap }}
+          SLEEP_SECONDS: ${{ needs.cutover-gate.outputs.sleep_seconds }}
+          WRITE_BATCH_SIZE: ${{ needs.cutover-gate.outputs.write_batch_size }}
+          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
+          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          FORCE_IDS_INPUT: ${{ inputs.force_ids }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        working-directory: src
+        run: |
+          # Validate the storage map before importing app.py or opening DB sessions.
+          python - <<'PY'
+          import collections
+          import json
+          import os
+
+          expected = {"shard-01", "shard-02", "shard-03", "shard-04"}
+          bucket_map = json.loads(os.environ["SHARD_BUCKET_MAP"])
+          counts = collections.Counter(bucket_map)
+          if len(bucket_map) != 64 or set(counts) != expected or any(counts[key] != 16 for key in expected):
+              raise SystemExit("SHARD_BUCKET_MAP must contain exactly 64 buckets, 16 per configured shard")
+          project_ids = json.loads(os.environ["SHARD_PROJECT_IDS"])
+          database_urls = json.loads(os.environ["SHARD_DATABASE_URLS"])
+          if set(project_ids) != expected or set(database_urls) != expected:
+              raise SystemExit("SHARD_PROJECT_IDS and SHARD_DATABASE_URLS must contain all four configured shards")
+          print("Storage map validated: 64 buckets, 16 per shard; all four shard configs present")
+          PY
+          # Twenty independent modulo partitions use isolated cursor keys and
+          # runner IPs. Every row without a successful fetch in the last 24h
+          # is eligible for a full-profile refresh, independent of its name.
+          # Prototype only: keep the 1,000-row inspection window, 400-fetch cap and 0.7-second
+          # pacing; cooldown and cursor logic retain work safely.
+          # Source revision is resolved from runner for this batch; PR #11 removed the old redirect/name gate.
+          ARGS=(--limit "$INSPECTION_LIMIT" --sleep "$SLEEP_SECONDS" --fetch-cap "$FETCH_CAP" --write-batch-size "$WRITE_BATCH_SIZE" \
+                --shard "${{ matrix.shard }}/$SHARD_COUNT" \
+                --cursor-namespace "$CURSOR_NAMESPACE" \
+                --cursor-migrate-from-count "$MIGRATION_FROM_COUNT" \
+                --cursor-migrate-from-namespace "$MIGRATION_FROM_NAMESPACE")
+          if [ -n "$FORCE_IDS_INPUT" ]; then
+            if [[ ! "$FORCE_IDS_INPUT" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+              echo "force_ids must be a comma-separated list of non-negative integers" >&2
+              exit 2
+            fi
+            echo "forced ids: $FORCE_IDS_INPUT"
+            ARGS+=(--force-ids "$FORCE_IDS_INPUT")
+          fi
+          python tools/run_masked.py tools/enrich_profiles.py "${ARGS[@]}"
+
+      - name: Notify failure
+        if: ${{ failure() && (!inputs.force_ids || matrix.shard == 0) }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then exit 0; fi
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          curl -sS -X POST "$DISCORD_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "embeds": [{
+                "title": "❌ enrich shard ${{ matrix.shard }} failed",
+                "color": 15158332,
+                "fields": [
+                  {"name": "リポジトリ", "value": "'"${GITHUB_REPOSITORY}"'", "inline": true},
+                  {"name": "シャード", "value": "${{ matrix.shard }}/${{ needs.cutover-gate.outputs.shard_count }}", "inline": true},
+                  {"name": "実行ログ", "value": "[run #'"${GITHUB_RUN_NUMBER}"']('"$RUN_URL"')", "inline": true}
+                ],
+                "timestamp": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"
+              }]
+            }' \
+            > /dev/null
+
+  notify-controller:
+    needs: [cutover-gate, prepare, drip]
+    if: ${{ always() && !cancelled() && needs.cutover-gate.result == 'success' && needs.cutover-gate.outputs.enabled == 'true' && needs.cutover-gate.outputs.writer_authorized == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake continuation controller after enrichment jobs settle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if gh api --method POST "repos/${REPOSITORY}/actions/workflows/enrich-20-worker-prototype-controller.yml/dispatches" -f ref="${REF}" >/dev/null; then
+              echo "Continuation controller dispatch accepted."
+              exit 0
+            fi
+            echo "Controller dispatch failed (attempt ${attempt}/5); retrying." >&2
+            if [[ "${attempt}" -lt 5 ]]; then
+              sleep $((attempt * 3))
+            fi
+          done
+          # The completed workflow_run trigger and five-minute controller
+          # poll are independent fallbacks. A transient API 502 must not
+          # turn five successful profile workers into a failed enrich run.
+          echo "::warning::Controller dispatch did not succeed after five attempts; workflow_run/schedule fallback will recover."
+          exit 0

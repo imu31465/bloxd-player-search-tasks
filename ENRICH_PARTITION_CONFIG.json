@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "mode": "prototype",
+  "source_sha": "7160c8f9626d34ae7857e21a065e15d5d4d9f00c",
+  "worker_count": 20,
+  "max_parallel": 20,
+  "cursor_namespace": "census_enrich_cursor_v3",
+  "migration_from_count": 10,
+  "migration_from_namespace": "census_enrich_cursor_v2",
+  "inspection_limit": 1000,
+  "fetch_cap": 400,
+  "sleep_seconds": 0.7,
+  "write_batch_size": 25,
+  "baseline_worker_count": 10,
+  "baseline_sleep_seconds": 0.7,
+  "expected_aggregate_rate_multiplier": 2,
+  "writer_authorized": false
+}
