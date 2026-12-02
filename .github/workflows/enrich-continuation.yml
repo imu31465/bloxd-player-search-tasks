@@ -106,6 +106,9 @@ jobs:
 
           # Replay only a successful run whose prior controller paused before
           # parsing any worker summaries because it expected the old /5 suffix.
+          sys.path.insert(0, str(Path(".github/scripts").resolve()))
+          from enrich_pending_policy import is_replayable_pending_cooldown_pause
+
           replay_reason = str(progress.get("last_pause_reason") or "")
           replay_parse_pause = bool(
               progress.get("status") == "paused"
@@ -113,7 +116,8 @@ jobs:
               and re.fullmatch(r"missing-or-ambiguous-summary-[0-9]+", replay_reason)
               and last_run_id > 0
           )
-          if replay_parse_pause:
+          replay_cooldown_pause = is_replayable_pending_cooldown_pause(progress)
+          if replay_parse_pause or replay_cooldown_pause:
               replay_run = next(
                   (run for run in runs
                    if int(run.get("id", 0)) == last_run_id
@@ -153,6 +157,7 @@ jobs:
           # acceptance, transition the same cursors into continuous maintenance.
           sys.path.insert(0, str(Path(".github/scripts").resolve()))
           from enrich_target import bind_target_to_progress, load_target_config
+          from enrich_pending_policy import is_deferred_journal_cooldown
           target_config = load_target_config("ENRICH_TARGET.json")
           before_target_binding = json.dumps(progress, sort_keys=True)
           bind_target_to_progress(
@@ -519,12 +524,15 @@ jobs:
                       probe429_count and probe_retry_count <= 3
                       and (abort_reason is None or probe_storm_abort)
                   )
-                  cooldown_deferred = bool(
-                      not err_count and not probe429_count
-                      and start == end and abort_reason is None
+                  cooldown_deferred = is_deferred_journal_cooldown(
+                      pending_count=pending_count,
+                      err_count=err_count,
+                      probe429_count=probe429_count,
+                      abort_reason=abort_reason,
                   )
                   if cooldown_deferred:
                       worker_state[str(shard)]["retry_deferred"] = True
+                      worker_state[str(shard)]["retry_deferred_reason"] = "recent-error-journal-cooldown"
                   elif not (retryable_fetch_error or retryable_probe429):
                       pause_reason = f"worker-{shard}-has-pending-without-safe-retry"
                       break
