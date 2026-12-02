@@ -2838,23 +2838,76 @@ The initial full-profile refresh now has a finite, immutable target. Census keep
 Production pacing is intentionally unchanged: **10 workers, 400 fetches/worker/run, 0.7-second pacing, 25-profile DB batches, public GitHub-hosted runners, free-only services**. This change does not enable the disabled 20-worker prototype.
 
 
-## Latest live checkpoint — 2026-12-02 (Enrich #559 / notification PR #22)
+## Latest live checkpoint — 2026-12-02 (Enrich #559–#560 / Census #84 / notification PR #22)
 
-### Enrichment resumed after the single pending-ID pause
+### Exact source validation and production revision
 
-- Enrich #558 completed all ten worker jobs, but worker 0 retained one pending profile and the continuation controller paused with `worker-0-has-pending-without-safe-retry`. No cursor or production database state was edited manually.
-- The existing controller/recovery chain subsequently resumed the fixed-target pass. Enrich #559 / [run 46869736865](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46869736865) completed successfully with all ten workers.
-- Exact run #559 totals from the ten worker logs: **4,000 successful profile fetches, 4,000 snapshots, 4,000 changed profiles, 8 gone profiles, 0 fetch errors, and 266 cooldown skips**. The remaining **5,726 pending candidates** are the expected bounded fetch-cap remainder (400 fetches per worker/run), not a failed run. All ten Discord deliveries returned **HTTP 200**.
-- Run #559's prepare and workers pinned source runner SHA `fbdeba6f448ba5cad1ead04d8e22c4b34a120c7f`; it started before the notification PR was merged. Keep the production pacing at ten workers, `--fetch-cap 400`, `--sleep 0.7`, and `--write-batch-size 25`.
+- Private source PR [#22](https://github.com/imu31465/bloxd-player-search/pull/22) merged at **`ec2e26b30d9e9400b513b22c62c07042e6bcded7`** on 2026-12-02 11:26:16 UTC. It changes only Enrich/Sweep Discord embed presentation and tests/docs: aggregate counts stay in the embed; player-level changes remain only in the attached report.
+- Exact current source HEAD validation passed on public GitHub-hosted runners: candidate validation [Run #31](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46873345972), requested by task-repo commit `d821aa02b9934e0514b4ca22a2281e3cebfc012d`. The job fetched and verified exact source SHA `ec2e26b30d9e9400b513b22c62c07042e6bcded7`, passed compileall, **86 unit/SQLite tests**, and the four disposable PostgreSQL 16 shard-writer integrations. No production Neon was accessed by validation.
+- Enrich #559 used task workflow revision `15e3aa7706c4ed6f1a76538e8b4eba8a8010ccef` and pre-merge source runner SHA `fbdeba6f448ba5cad1ead04d8e22c4b34a120c7f`.
+- Enrich #560 used task workflow revision `48ddd0751adaa79cb54d9069b4c2f73c40dbd575`; prepare and all ten workers pinned the exact new source runner SHA `ec2e26b30d9e9400b513b22c62c07042e6bcded7`.
 
-### Compact profile-update notification merged
+Production configuration remained unchanged: ten modulo-10 workers, `--limit 1000 --sleep 0.7 --fetch-cap 400 --write-batch-size 25 --cursor-namespace census_enrich_cursor_v2 --cursor-migrate-from-count 5 --cursor-migrate-from-namespace census_enrich_cursor`, with worker `i/10`. The storage map remains 64 buckets / 16 per physical shard across all four configured shards. Legacy five-way cursor keys remain untouched. No paid runners, private-repository Actions minutes, billing changes, or spending-control changes were used.
 
-- Source PR [#22](https://github.com/imu31465/bloxd-player-search/pull/22) was merged into the private `runner` branch at **`ec2e26b30d9e9400b513b22c62c07042e6bcded7`** on 2026-12-02 11:26:16 UTC. The source repository's `main` branch was intentionally left unchanged.
-- The PR changes Enrich and manual Sweep embeds to aggregate-only counts: updated, changed, and errors; gone/pending appear only when nonzero. Player-level detail remains exclusively in the `profile_changes_*.txt` attachment. It does not change profile-fetching, cursor, rate-limit, or database-write behavior.
-- Exact PR head `6050645a598688cf9e1db574004bde32628fad42` passed the public candidate-validation run [#29](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46815665481): compileall, **86 unit/SQLite tests**, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon was used by validation.
-- The final merge commit is the new runner HEAD. Enrich #560 / [run 46871603712](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46871603712) has now completed its prepare job successfully and pinned exact source runner SHA `ec2e26b30d9e9400b513b22c62c07042e6bcded7`. Its ten worker jobs have started; this is the first live Enrich run using the compact embed implementation. Confirm all worker summaries and HTTP 200 deliveries when the run finishes.
+### Enrich #559 — successful bounded batch
 
-### Current controller ownership
+[Run #559](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46869736865) completed successfully: cutover gate, prepare, all ten workers, and notify-controller passed. All workers used the fixed initial target **5,255,705**.
 
-- At this checkpoint `ENRICH_PROGRESS.json` is `running`, `last_run_id=46869736865`, with immutable first-pass target **5,255,705**. The ten cycles remain in progress; this is not full-refresh acceptance.
-- Census #84 and continuation controller #740 completed successfully. Enrich #560 was dispatched by the controller and is now in progress; continuation controller #742 is also active in its serialized chain. `ENRICH_PROGRESS.json` still records #559 as the last committed progress until #560's notify-controller writes the new checkpoint. Do not dispatch another Enrich writer or query production Neon while #560/#742 are active; let the controller own subsequent dispatches.
+| Worker | Cursor start | Cursor end | Fetches / snapshots | Gone | Errors | Skips | Pending | DB batches / persist |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 1,712,700 | 1,719,380 | 400 / 400 | 2 | 0 | 266 | 332 | 16 / 9.9s |
+| 1 | 1,713,321 | 1,717,331 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 11.9s |
+| 2 | 1,702,442 | 1,706,442 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 25.2s |
+| 3 | 1,712,443 | 1,716,503 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 29.3s |
+| 4 | 1,707,284 | 1,711,304 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 28.9s |
+| 5 | 1,712,425 | 1,716,475 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 11.4s |
+| 6 | 1,709,406 | 1,713,466 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 29.7s |
+| 7 | 1,707,657 | 1,711,677 | 400 / 400 | 2 | 0 | 0 | 598 | 16 / 28.8s |
+| 8 | 1,711,528 | 1,715,598 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 33.3s |
+| 9 | 1,705,609 | 1,709,619 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 29.0s |
+
+Totals: **4,000 successful fetches, 4,000 refreshed profiles/snapshots, 8 gone outcomes, 0 fetch errors, 266 cooldown skips, 5,726 pending candidates, 4,009 journal outcomes, 160 DB batches / 237.4s cumulative persistence, 358.8s mean worker duration**. Ten report attachments contained 4,000 rows / **862,184 bytes**; all ten Discord deliveries returned HTTP 200. The fetch-cap stop on each worker that reached 400 is expected. No HTTP 420/429, WAF rejection, token failure, journal/cursor write failure, or traceback was found.
+
+Cursor continuity from Enrich #558 to #559 was verified for all ten modulo partitions: every #559 start equals the corresponding #558 end.
+
+### Enrich #560 — successful bounded batch with one retained fetch error
+
+[Run #560](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46871603712) completed successfully at the Actions level: cutover gate, prepare, all ten workers, and notify-controller passed. All ten workers pinned source SHA `ec2e26b30d9e9400b513b22c62c07042e6bcded7`.
+
+| Worker | Cursor start | Cursor end | Fetches / snapshots | Gone | Errors | Skips | Pending | DB batches / persist |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 1,719,380 | 1,723,470 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 7.7s |
+| 1 | 1,717,331 | 1,721,401 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 8.5s |
+| 2 | 1,706,442 | 1,710,442 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 10.4s |
+| 3 | 1,716,503 | 1,720,513 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 7.2s |
+| 4 | 1,711,304 | 1,715,384 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 25.2s |
+| 5 | 1,716,475 | 1,720,475 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 29.1s |
+| 6 | 1,713,466 | 1,717,466 | 400 / 400 | 0 | 0 | 0 | 600 | 16 / 10.0s |
+| 7 | 1,711,677 | 1,712,567 | 400 / 400 | 1 | 1 | 0 | 599 | 16 / 18.1s |
+| 8 | 1,715,598 | 1,719,608 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 9.7s |
+| 9 | 1,709,619 | 1,713,699 | 400 / 400 | 1 | 0 | 0 | 599 | 16 / 12.5s |
+
+Totals: **4,000 successful fetches, 4,000 refreshed profiles/snapshots, 6 gone outcomes, 1 fetch error, 0 cooldown skips, 5,994 pending candidates, 4,007 journal outcomes, 160 DB batches / 138.4s cumulative persistence, 362.2s mean worker duration**. Ten report attachments contained 4,000 rows / **860,720 bytes**; all ten Discord deliveries returned HTTP 200. All ten live SP-token resolutions succeeded through the browser fallback. No HTTP 420/429, WAF rejection, DB contention, journal/cursor commit failure, or traceback was found.
+
+Worker 7 recorded one transient SSL handshake timeout during a profile fetch. It is an unresolved fetch error, not a green-run completion: the controller must retain and retry it after the configured cooldown, then prove a later successful fetch or a later `updated_at` plus later latest snapshot. No manual force refresh, cursor edit, or progress edit is permitted.
+
+Cursor continuity from #559 to #560 was exact for all ten workers: each #560 start equals the corresponding #559 end. Every worker remains in its disjoint modulo-10 partition. The bounded `fetch cap 400 reached` stop is expected; it does not mean the full refresh is complete.
+
+### Latest Census and immutable first-generation watermark
+
+[Census #84](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46870113865) completed all four scan shards and finalization successfully. It found **11,351** records in its 12,000-ID window, added **9,627**, and finalized at **4,953,540 player rows**, live maximum ID **5,327,946**, next overlapping frontier **5,325,946**. Census Discord delivery returned HTTP 200.
+
+The initial fixed-refresh watermark remains **5,255,705**, sourced from finalized Census #74 (run `46679499575`, finalized 2026-12-01 15:39:40 UTC). This watermark is deliberately immutable during the initial generation; do not extend or rewrite it just because the live Census maximum has advanced. IDs above the fixed initial watermark are handled by rolling maintenance only after the initial ten-worker cycles and independent final acceptance. Keep the distinction between the current live maximum (**5,327,946**) and the immutable first-generation target (**5,255,705**) explicit in all reports.
+
+### Controller ownership and database-read restriction
+
+- Controller #740 / [run 46870955695](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46870955695) completed the safe-writer checks and dispatched Enrich #560 exactly once.
+- Controller #742 / [run 46871495634](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46871495634) remains active in the protected Census/Sweep writer-window wait. Controller #743 / [run 46872982389](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/46872982389) is pending behind the controller concurrency group. Do not manually dispatch, cancel, or bypass either controller.
+- Controller-owned `ENRICH_PROGRESS.json` is still at `last_run_id=46869736865` / Enrich #559 and `total_runs_observed=543` because #742 has not yet passed its safe-window wait and caught up #560. This is intentionally not edited by hand; let the controller process #560 and retain the worker-7 retry.
+- Enrich #560 and Census #84 are completed; no writer is active in the latest Actions listing. However, controllers #742 and #743 are active/queued, so **do not query production Neon** yet. Read-only four-shard reconciliation, cursor parity, row/snapshot/orphan counts, and latest retry verification must wait until a fresh Actions listing proves no writer or controller is active or queued.
+
+### Acceptance remains incomplete
+
+All ten cycles still have `wrapped=false` / `completed=false`; their cursors remain around 1.70–1.72 million, below the immutable initial target 5,255,705 and low-ID revisit boundary 242,336. Worker 7's one fetch error remains unresolved, and the aggregate pending counts are still bounded-pass remainders. Do not set `ENRICH_PROGRESS.json` to completed.
+
+The 20-worker prototype PR [#4](https://github.com/imu31465/bloxd-player-search-tasks/pull/4) remains Draft and unauthorized. Production stays at ten workers, cap400, sleep0.7, batch25, public GitHub-hosted runners only. Final acceptance still requires all ten fixed-target cycles to wrap below 242,336 and advance back through the boundary, every pending/error/ambiguous outcome to be resolved, exact-source public validation, final read-only four-shard reconciliation with zero missing rows/orphan snapshots and persisted-cursor parity, successful live Discord delivery, and no active/queued writers or controllers.
