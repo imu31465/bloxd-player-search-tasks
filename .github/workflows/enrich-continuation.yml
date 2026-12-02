@@ -157,7 +157,6 @@ jobs:
           # acceptance, transition the same cursors into continuous maintenance.
           sys.path.insert(0, str(Path(".github/scripts").resolve()))
           from enrich_target import bind_target_to_progress, load_target_config
-          from enrich_pending_policy import is_deferred_journal_cooldown
           target_config = load_target_config("ENRICH_TARGET.json")
           before_target_binding = json.dumps(progress, sort_keys=True)
           bind_target_to_progress(
@@ -346,6 +345,7 @@ jobs:
           progress = json.loads(progress_path.read_text(encoding="utf-8"))
           sys.path.insert(0, str(Path(".github/scripts").resolve()))
           from enrich_target import bind_target_to_progress, load_target_config
+          from enrich_pending_policy import is_deferred_journal_cooldown
           target_config = load_target_config("ENRICH_TARGET.json")
           bind_target_to_progress(
               progress, target_config,
