@@ -1,5 +1,5 @@
 {
-  "source_sha": "c2139f5c5ce28690c8376a1383f936ad4db21d3f",
-  "purpose": "Validate the exact current private runner HEAD after the durable README_SYSTEMS operational update. Runtime remains unchanged from the previously validated PR #19 merge.",
-  "note": "Public GitHub-hosted runner only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access, no private-repository Actions, no paid runners, no billing or spending-control changes."
+  "source_sha": "4be1a68ea88420cc91b602f227bef458de849698",
+  "purpose": "Validate the compact aggregate-only Discord notification changes for Enrich and Sweep on the exact PR #22 head.",
+  "note": "Public GitHub-hosted candidate-validation workflow only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes, no private-repository Actions, no paid runners, no billing or spending-control changes."
 }
