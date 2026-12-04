@@ -1,5 +1,5 @@
 {
-  "source_sha": "a0911c21a27e185370185f53f7792776d418a5d2",
-  "purpose": "Validate the exact merged runner head after BBM-driven browser-only live SP capture and fail-closed production token enforcement.",
+  "source_sha": "cae44f87451ec861fa3b69f43ec48af1879bb372",
+  "purpose": "Validate the HyperRank support candidate for bloxd-player-search PR #24.",
   "note": "Public GitHub-hosted candidate-validation workflow only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes, no private-repository Actions, no paid runners, and no billing or spending-control changes."
 }
