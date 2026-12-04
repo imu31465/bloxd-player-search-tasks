@@ -82,7 +82,15 @@ def main() -> None:
             f"{path}: app import must reject a missing/stale token"
         )
 
-    print("fresh-SP token guards and all three shared writer locks validated")
+    source_validation = ROOT / ".github/workflows/source-pr-validation.yml"
+    source_text = source_validation.read_text(encoding="utf-8")
+    assert "Verify each target connection with read-only SELECT" not in source_text, (
+        "source PR validation must not connect to production Neon"
+    )
+    assert "psycopg.connect(" not in source_text, (
+        "source PR validation must not open production database connections"
+    )
+    print("fresh-SP token guards, shared writer locks, and no-production-Neon validation rule passed")
 
 
 if __name__ == "__main__":
