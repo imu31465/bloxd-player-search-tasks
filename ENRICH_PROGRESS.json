@@ -4,8 +4,8 @@
   "starting_run_id": 45324488471,
   "total_runs_observed": 733,
   "completed_shards": [],
-  "last_run_id": 47377421407,
-  "last_seen_at": "2026-12-04T16:42:29.078574+00:00",
+  "last_run_id": 47379006816,
+  "last_seen_at": "2026-12-04T16:51:34.843339+00:00",
   "latest_workers": {
     "0": {
       "cursor_start": 2501120,
@@ -188,5 +188,12 @@
   "initial_target_source_census_run_number": 74,
   "initial_target_source_census_finalized_at": "2026-12-01T15:39:40+00:00",
   "enrich_mode": "initial_fixed",
-  "last_legacy_live_mode_run_id": 46691596736
+  "last_legacy_live_mode_run_id": 46691596736,
+  "consecutive_workflow_failures": 1,
+  "last_failed_run": {
+    "run_id": 47379006816,
+    "event": "workflow_dispatch",
+    "conclusion": "failure",
+    "consecutive_failures": 1
+  }
 }
