@@ -23,6 +23,20 @@ The private application source and player data are not copied here.
 > 10 minutes. Discord webhook delivery requires a confirmed message ID
 > (`wait=true`). The social sweep is manual recovery only.
 
+## 2026-12-04 scheduling-efficiency correction
+
+- A scheduled Census run now checks for a completed successful Census started
+  within the same 80-minute freshness window used by the recovery controller.
+  A delayed cron delivery becomes a no-op when a recent manual/recovery Census
+  already completed; an API lookup failure fails open and keeps the scheduled
+  Census enabled. Manual dispatches and the CUTOVER push path are unchanged.
+- The Enrich continuation writer guard may bypass the reserved `:47 UTC`
+  arrival-grace window only when a successful Census completed within the
+  80-minute window and no Census/Sweep/Enrich writer is queued or active. In
+  every other case the existing 15-minute pre/post-slot protection remains.
+- This changes scheduling only. It does not edit `ENRICH_PROGRESS.json`, any
+  Neon cursor, the fixed initial watermark, the 10-worker layout, WAF pacing,
+  the 400-fetch cap, or database batch sizing.
 
 ## Latest verified operational checkpoint — 2026-11-30 11:35 UTC
 
