@@ -1,5 +1,5 @@
 {
-  "source_sha": "ec2e26b30d9e9400b513b22c62c07042e6bcded7",
-  "purpose": "Validate the exact current private source runner HEAD after compact aggregate-only Discord profile notifications.",
+  "source_sha": "1e0d173bcea6b43274f3d844791ad25d5091f665",
+  "purpose": "Validate the BBM-driven browser-only fresh SP capture and fail-closed production token guard.",
   "note": "Public GitHub-hosted candidate-validation workflow only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes, no private-repository Actions, no paid runners, and no billing or spending-control changes."
 }
