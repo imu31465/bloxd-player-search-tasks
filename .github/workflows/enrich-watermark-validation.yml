@@ -7,6 +7,7 @@ on:
       - "ENRICH_TARGET.json"
       - ".github/scripts/enrich_target.py"
       - ".github/workflows/enrich.yml"
+      - ".github/workflows/source-pr-validation.yml"
       - ".github/workflows/sweep.yml"
       - ".github/scripts/test_sp_token_workflow.py"
       - ".github/workflows/enrich-continuation.yml"
@@ -44,6 +45,7 @@ jobs:
 
           paths = [
               Path(".github/workflows/enrich.yml"),
+              Path(".github/workflows/source-pr-validation.yml"),
               Path(".github/workflows/enrich-continuation.yml"),
               Path(".github/workflows/sweep.yml"),
               Path(".github/workflows/enrich-watermark-validation.yml"),
