@@ -141,26 +141,27 @@ jobs:
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
         run: pip install -r src/requirements.txt
 
-      - name: Resolve live SP token (bloxd.io redeploy rotation)
+      - name: Resolve and verify a fresh Bloxd SP token
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
-        # Each independent runner resolves and validates its own token. Values
-        # are masked and never written to the job summary or public log.
-        continue-on-error: true
+        # BBM's 2026-12-04 live main.js uses a module-exported SP builder;
+        # the older inline static extractor no longer matches this production build.
+        # Capture the browser's actual request and require its mint validation.
+        # A failure stops this worker before profile requests; stale fallback is forbidden.
         working-directory: src
         run: |
-          SP=$(python tools/fetch_sp_token.py | head -n1 | tr -d '[:space:]') || SP=""
-          if [ -z "$SP" ] || [ "${#SP}" -ne 60 ]; then
-            echo "static path unusable; installing playwright for the browser fallback"
-            pip install --quiet playwright
-            SP=$(python tools/fetch_sp_token.py | head -n1 | tr -d '[:space:]') || SP=""
+          set -euo pipefail
+          python -m pip install --quiet playwright
+          if ! SP="$(python tools/fetch_sp_token.py --browser-only)"; then
+            echo "::error::Could not capture and verify a fresh Bloxd SP token."
+            exit 1
           fi
-          if [ -n "$SP" ] && [ "${#SP}" -eq 60 ]; then
-            echo "live SP token resolved (length ${#SP})"
-            echo "::add-mask::$SP"
-            echo "BLOXD_3PSIDMCSP=$SP" >> "$GITHUB_ENV"
-          else
-            echo "SP token resolution failed; app.py will derive live or use the committed fallback"
+          if [[ ! "$SP" =~ ^[A-Za-z0-9_-]{60}$ ]]; then
+            echo "::error::Browser token capture returned an invalid SP token format."
+            exit 1
           fi
+          echo "::add-mask::$SP"
+          printf 'BLOXD_3PSIDMCSP=%s\n' "$SP" >> "$GITHUB_ENV"
+          echo "Fresh browser-captured SP token passed live mint validation."
 
       - name: Drip refresh partition ${{ matrix.shard }}/10
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
@@ -173,6 +174,7 @@ jobs:
           FORCE_IDS_INPUT: ${{ inputs.force_ids }}
           TARGET_MODE: ${{ needs.cutover-gate.outputs.target_mode }}
           TARGET_MAX_ID: ${{ needs.cutover-gate.outputs.target_max_id }}
+          BLOXD_REQUIRE_FRESH_SP: "1"
           PYTHONDONTWRITEBYTECODE: "1"
         working-directory: src
         run: |

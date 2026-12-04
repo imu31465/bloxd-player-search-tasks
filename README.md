@@ -2911,3 +2911,20 @@ The initial fixed-refresh watermark remains **5,255,705**, sourced from finalize
 All ten cycles still have `wrapped=false` / `completed=false`; their cursors remain around 1.70–1.72 million, below the immutable initial target 5,255,705 and low-ID revisit boundary 242,336. Worker 7's one fetch error remains unresolved, and the aggregate pending counts are still bounded-pass remainders. Do not set `ENRICH_PROGRESS.json` to completed.
 
 The 20-worker prototype PR [#4](https://github.com/imu31465/bloxd-player-search-tasks/pull/4) remains Draft and unauthorized. Production stays at ten workers, cap400, sleep0.7, batch25, public GitHub-hosted runners only. Final acceptance still requires all ten fixed-target cycles to wrap below 242,336 and advance back through the boundary, every pending/error/ambiguous outcome to be resolved, exact-source public validation, final read-only four-shard reconciliation with zero missing rows/orphan snapshots and persisted-cursor parity, successful live Discord delivery, and no active/queued writers or controllers.
+
+
+## BBM-driven Bloxd SP token guard — 2026-12-04
+
+BBM's live production build `gn1nl.b9ab5dee` changed the SP builder call to a module-exported form. The previous static extractor expected an inline builder function and no longer matches that production bundle. The old token step was also allowed to continue after browser capture failed, so `app.py` could fall back to a committed token from an older build; Enrich #648 and #649 exposed that path with HTTP 420 on mint.
+
+The production guard now works as follows:
+
+- Enrich and Sweep install Playwright and use `fetch_sp_token.py --browser-only` to capture the 3PSIDMCSP value from the current live browser request.
+- The captured candidate must pass the script's live mint validation and a strict 60-character URL-safe format check before it is masked and written to `GITHUB_ENV`.
+- Token-preflight failure is fatal for that worker. It skips profile/social requests rather than trying an old committed token.
+- The actual app step sets `BLOXD_REQUIRE_FRESH_SP=1`; `app.py` refuses to initialize in this mode unless a fresh, well-formed token was provided. Local development retains the legacy fallback when this switch is absent.
+- No player rows, snapshots, cursors, progress files, or Neon production data are modified by this fix.
+
+Private source PR [#23](https://github.com/imu31465/bloxd-player-search/pull/23) merged to `runner` at `a0911c21a27e185370185f53f7792776d418a5d2`. Public GitHub-hosted exact-source validation [Run #32](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/47271192692) passed on the candidate SHA; post-merge exact-head validation [Run #33](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/47271411960) also passed on the merged SHA. Validation covered compileall, **92 unit/SQLite tests**, and the disposable PostgreSQL 16 shard-writer integration across four isolated shard services. No production Neon connection or write was used.
+
+Task workflow PR [#9](https://github.com/imu31465/bloxd-player-search-tasks/pull/9) carries the Enrich/Sweep preflight changes and regression validation. Its shared writer concurrency remains `player-search-writers` with `cancel-in-progress: false`; production remains ten workers, fetch cap 400, sleep 0.7 seconds, batch size 25, and the existing four-shard storage map. The current automatically running Enrich batch that began before this PR is not retroactively changed; the controller must continue owning all subsequent dispatches.

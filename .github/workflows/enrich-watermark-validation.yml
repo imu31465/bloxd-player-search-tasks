@@ -7,6 +7,8 @@ on:
       - "ENRICH_TARGET.json"
       - ".github/scripts/enrich_target.py"
       - ".github/workflows/enrich.yml"
+      - ".github/workflows/sweep.yml"
+      - ".github/scripts/test_sp_token_workflow.py"
       - ".github/workflows/enrich-continuation.yml"
       - ".github/scripts/enrich_pending_policy.py"
       - ".github/scripts/test_enrich_pending_policy.py"
@@ -43,6 +45,7 @@ jobs:
           paths = [
               Path(".github/workflows/enrich.yml"),
               Path(".github/workflows/enrich-continuation.yml"),
+              Path(".github/workflows/sweep.yml"),
               Path(".github/workflows/enrich-watermark-validation.yml"),
           ]
           for path in paths:
@@ -73,3 +76,6 @@ jobs:
           assert "initial_target_max_id" in controller
           print("fixed target wiring and maintenance guard validated")
           PY
+
+      - name: Validate fail-closed live SP token wiring and shared writer locks
+        run: python .github/scripts/test_sp_token_workflow.py
