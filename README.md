@@ -2928,3 +2928,10 @@ The production guard now works as follows:
 Private source PR [#23](https://github.com/imu31465/bloxd-player-search/pull/23) merged to `runner` at `a0911c21a27e185370185f53f7792776d418a5d2`. Public GitHub-hosted exact-source validation [Run #32](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/47271192692) passed on the candidate SHA; post-merge exact-head validation [Run #33](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/47271411960) also passed on the merged SHA. Validation covered compileall, **92 unit/SQLite tests**, and the disposable PostgreSQL 16 shard-writer integration across four isolated shard services. No production Neon connection or write was used.
 
 Task workflow PR [#9](https://github.com/imu31465/bloxd-player-search-tasks/pull/9) carries the Enrich/Sweep preflight changes and regression validation. Its shared writer concurrency remains `player-search-writers` with `cancel-in-progress: false`; production remains ten workers, fetch cap 400, sleep 0.7 seconds, batch size 25, and the existing four-shard storage map. The current automatically running Enrich batch that began before this PR is not retroactively changed; the controller must continue owning all subsequent dispatches.
+
+
+## Validation runner database isolation — 2026-12-04
+
+The public `source-pr-validation.yml` workflow now validates production secret presence and URL structure only. Its previous scheduled-runner check opened the four production Neon connections to execute a read-only schema-grant `SELECT`; even though it did not write data, that read could overlap a live Enrich/Census/Sweep writer. The connection step and PostgreSQL client installation have been removed. Validation remains on public GitHub-hosted runners and disposable PostgreSQL 16 service containers; no production Neon connection is needed for source validation.
+
+The shared workflow regression test now fails if `source-pr-validation.yml` reintroduces production connection code or the former read-only `SELECT` step. This preserves the hard rule that production Neon is never queried while a writer or continuation controller is active or queued.
