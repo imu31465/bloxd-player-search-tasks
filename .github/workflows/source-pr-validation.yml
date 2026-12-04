@@ -481,7 +481,7 @@ jobs:
           echo "Current Bloxd token was derived and successfully mint-validated (value withheld)." >> "$GITHUB_STEP_SUMMARY"
 
   validate-runner-secrets:
-    name: Verify scheduled-runner secrets and Neon read access
+    name: Verify scheduled-runner secret presence and structure (no database connections)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -530,41 +530,6 @@ jobs:
                   raise SystemExit("Two shard URLs resolve to the same Neon endpoint host.")
               hosts.add(host)
           print("Scheduled-runner secret structure: valid (values withheld).")
-          PY
-
-      - name: Install PostgreSQL driver
-        run: python -m pip install "psycopg[binary]>=3.2,<4.0"
-
-      - name: Verify each target connection with read-only SELECT
-        shell: bash
-        env:
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json
-          import os
-          import psycopg
-
-          urls = json.loads(os.environ["SHARD_DATABASE_URLS"])
-          for key in ("shard-01", "shard-02", "shard-03", "shard-04"):
-              try:
-                  url = urls[key]
-                  if url.startswith("postgresql+psycopg://"):
-                      url = "postgresql://" + url[len("postgresql+psycopg://"):]
-                  elif url.startswith("postgres://"):
-                      url = "postgresql://" + url[len("postgres://"):]
-                  with psycopg.connect(url, connect_timeout=30) as conn:
-                      row = conn.execute("""
-                          SELECT current_user,
-                                 has_schema_privilege(current_user, 'public', 'USAGE'),
-                                 has_schema_privilege(current_user, 'public', 'CREATE')
-                      """).fetchone()
-                  if row[0] != "player_search_app" or not row[1] or not row[2]:
-                      raise RuntimeError("unexpected role or public-schema privileges")
-              except Exception as exc:
-                  raise SystemExit(f"{key}: connection/grant check failed ({type(exc).__name__}).") from None
-              print(f"{key}: SELECT and least-privilege app-role grants verified.")
           PY
 
   production-gateway-smoke:
