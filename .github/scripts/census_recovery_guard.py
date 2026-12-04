@@ -24,6 +24,42 @@ def _parse_time(value: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def recent_successful_census(
+    workflow_runs: list[dict[str, Any]],
+    now: datetime,
+) -> tuple[bool, str]:
+    """Return whether a successful census started within the 80-minute window."""
+    now = now.astimezone(timezone.utc)
+    successful: list[tuple[datetime, dict[str, Any]]] = []
+    for run in workflow_runs:
+        if (
+            int(run.get("workflow_id", 0)) != CENSUS_WORKFLOW_ID
+            or run.get("status") != "completed"
+            or run.get("conclusion") != "success"
+        ):
+            continue
+        created_at = run.get("created_at")
+        if not isinstance(created_at, str):
+            continue
+        try:
+            successful.append((_parse_time(created_at), run))
+        except (TypeError, ValueError):
+            continue
+
+    if not successful:
+        return False, "no-successful-census-found"
+
+    latest_at, latest_run = max(successful, key=lambda item: item[0])
+    age = now - latest_at
+    if age < CENSUS_INTERVAL:
+        age_minutes = max(0.0, age.total_seconds() / 60)
+        return True, (
+            f"recent-successful-census:run#{latest_run.get('run_number', '?')}:"
+            f"{age_minutes:.1f}m"
+        )
+    return False, f"last-successful-census-is-old:{age.total_seconds() / 60:.1f}m"
+
+
 def census_recovery_decision(
     workflow_runs: list[dict[str, Any]],
     now: datetime,
@@ -95,6 +131,7 @@ def _self_test() -> None:
         return {
             "workflow_id": workflow_id,
             "status": status,
+            "conclusion": "success" if status == "completed" else None,
             "created_at": created_at,
             "run_number": number,
             "name": "census" if workflow_id == CENSUS_WORKFLOW_ID else "writer",
@@ -107,6 +144,17 @@ def _self_test() -> None:
     assert census_recovery_decision([], now)[0] is True
     assert census_recovery_decision([old_census], now)[0] is True
     assert census_recovery_decision([recent_census], now)[0] is False
+    assert recent_successful_census([recent_census], now)[0] is True
+    assert recent_successful_census([old_census], now)[0] is False
+    failed_recent = run(
+        CENSUS_WORKFLOW_ID, "completed", "2026-11-28T11:40:00Z", 24
+    )
+    failed_recent["conclusion"] = "failure"
+    assert recent_successful_census([failed_recent], now)[0] is False
+    in_progress_recent = run(
+        CENSUS_WORKFLOW_ID, "in_progress", "2026-11-28T11:40:00Z", 25
+    )
+    assert recent_successful_census([in_progress_recent], now)[0] is False
     assert census_recovery_decision(
         [old_census, run(426133266, "in_progress", "2026-11-28T12:00:00Z")],
         now,
@@ -131,19 +179,27 @@ def main() -> int:
         _self_test()
         print("census recovery guard self-tests passed")
         return 0
-    if len(sys.argv) != 2:
+    skip_mode = len(sys.argv) == 3 and sys.argv[1] == "--skip-if-recent-success"
+    if len(sys.argv) != 2 and not skip_mode:
         print(
-            "usage: census_recovery_guard.py <workflow-runs.json> | --self-test",
+            "usage: census_recovery_guard.py <workflow-runs.json> "
+            "| --skip-if-recent-success <workflow-runs.json> | --self-test",
             file=sys.stderr,
         )
         return 2
 
-    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    path = sys.argv[2] if skip_mode else sys.argv[1]
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
     runs = data.get("workflow_runs", [])
     if not isinstance(runs, list):
         raise SystemExit("GitHub Actions response is missing workflow_runs")
-    due, reason = census_recovery_decision(runs, datetime.now(timezone.utc))
-    print(f"{str(due).lower()}|{reason}")
+    now = datetime.now(timezone.utc)
+    if skip_mode:
+        skip, reason = recent_successful_census(runs, now)
+        print(f"{str(skip).lower()}|{reason}")
+    else:
+        due, reason = census_recovery_decision(runs, now)
+        print(f"{str(due).lower()}|{reason}")
     return 0
 
 
