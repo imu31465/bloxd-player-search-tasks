@@ -687,17 +687,25 @@ jobs:
             fi
             result="$(python3 - <<'PY'
           import json
+          import sys
           from datetime import datetime, timedelta, timezone
           from pathlib import Path
 
+          sys.path.insert(0, str(Path(".github/scripts").resolve()))
+          from census_recovery_guard import recent_successful_census
+
           data = json.loads(Path("/tmp/enrich-active-runs.json").read_text(encoding="utf-8"))
           writer_ids = {426133178, 426133230, 426133266}
+          runs = data.get("workflow_runs", [])
           active = [
-              run for run in data.get("workflow_runs", [])
+              run for run in runs
               if int(run.get("workflow_id", 0)) in writer_ids
               and run.get("status") in {"queued", "in_progress", "waiting", "requested"}
           ]
           now = datetime.now(timezone.utc)
+          has_recent_successful_census, recent_census_reason = (
+              recent_successful_census(runs, now)
+          )
           deltas = []
           for minute in (47,):
               slot = now.replace(minute=minute, second=0, microsecond=0)
@@ -707,8 +715,9 @@ jobs:
           minutes_to_writer = min(deltas)
           # GitHub delayed census delivery is not limited to a couple of minutes:
           # census Run #21 was scheduled for 02:47 UTC but started at 02:57:35Z.
-          # Keep a 15-minute arrival grace so continuation cannot acquire the
-          # shared lock before a delayed reserved writer appears. Manual sweeps are checked above.
+          # Keep a 15-minute arrival grace when no recent successful census exists.
+          # A fresh successful census makes the next delayed scheduled duplicate a no-op
+          # in census.yml, so Enrich can safely use this otherwise idle window.
           recent_slot_ages = []
           for minute in (47,):
               slot = now.replace(minute=minute, second=0, microsecond=0)
@@ -718,6 +727,8 @@ jobs:
           minutes_since_writer = min(recent_slot_ages)
           if active:
               print("false|another-writer-is-active-or-queued")
+          elif has_recent_successful_census:
+              print(f"true|{recent_census_reason};scheduled-duplicate-will-be-skipped")
           elif minutes_since_writer <= 15:
               print(f"false|reserved-writer-arrival-grace-{minutes_since_writer:.1f}-minutes")
           # Match the pre-dispatch selection guard to the wait-loop margin.
