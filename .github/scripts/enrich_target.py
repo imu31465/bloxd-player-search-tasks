@@ -142,22 +142,31 @@ def transition_to_maintenance(
         err = int(worker.get("err", 0) or 0)
         probe429 = int(worker.get("probe429", 0) or 0)
         pending = int(worker.get("pending", 0) or 0)
+        retry_count = int(worker.get("retry_count", 0) or 0)
         abort_reason = worker.get("abort_reason")
-        if err or probe429:
-            raise ValueError(f"maintenance transition has unresolved fetch errors for worker {worker_id}")
         if early_handoff:
-            # Bounded fetch-cap/cooldown work is safe to carry forward because
-            # enrich_profiles.py commits the earliest pending ID as the cursor.
-            if pending and not (
+            # A transient error is safe only when the worker retained it in
+            # the pending cursor and the controller's bounded retry budget
+            # has not been exhausted. Never hand off a 429 storm.
+            resumable_stop = (
                 abort_reason is None
                 or re.fullmatch(r"fetch cap [0-9]+ reached", str(abort_reason))
-            ):
+            )
+            if probe429:
+                raise ValueError(
+                    f"maintenance transition has unresolved probe 429s for worker {worker_id}"
+                )
+            if pending and not resumable_stop:
                 raise ValueError(
                     f"maintenance transition has non-resumable pending work for worker {worker_id}"
                 )
+            if err and not (pending and resumable_stop and retry_count <= 3):
+                raise ValueError(
+                    f"maintenance transition has non-resumable fetch errors for worker {worker_id}"
+                )
         else:
-            if pending:
-                raise ValueError(f"maintenance transition has pending outcomes for worker {worker_id}")
+            if err or probe429 or pending:
+                raise ValueError(f"maintenance transition has unresolved outcomes for worker {worker_id}")
             if cycle.get("completed") is not True or cycle.get("wrapped") is not True:
                 raise ValueError(f"maintenance transition has incomplete initial cycle for worker {worker_id}")
 
@@ -307,30 +316,60 @@ def _self_test() -> None:
     assert early_progress["worker_cycles"]["0"]["start_cursor"] == 3_200_000
     assert early_progress["worker_cycles"]["0"]["completed"] is False
 
-    unsafe_progress = dict(early_progress)
-    unsafe_progress["enrich_mode"] = "initial_fixed"
-    unsafe_progress["status"] = "running"
-    unsafe_progress["last_run_id"] = 902
-    unsafe_progress["worker_cycles"] = {
-        str(i): {"start_cursor": 242336, "wrapped": False, "completed": False}
-        for i in range(10)
+    retryable_progress = {
+        "status": "running",
+        "last_run_id": 902,
+        "enrich_mode": "initial_fixed",
+        "initial_target_max_id": 5_255_705,
+        "initial_target_source_census_run_id": 46679499575,
+        "worker_cycles": {
+            str(i): {"start_cursor": 242336, "wrapped": False, "completed": False}
+            for i in range(10)
+        },
+        "latest_workers": {
+            str(i): {
+                "cursor_end": 3_210_000 + i,
+                "err": 1 if i in (0, 6) else 0,
+                "probe429": 0,
+                "pending": 600,
+                "abort_reason": "fetch cap 400 reached",
+                "retry_count": 1 if i in (0, 6) else 0,
+            }
+            for i in range(10)
+        },
     }
-    unsafe_progress["latest_workers"] = {
-        str(i): {
-            "cursor_end": 3_200_000 + i,
-            "err": 1 if i == 4 else 0,
-            "probe429": 0,
-            "pending": 600,
-            "abort_reason": "fetch cap 400 reached",
-        }
-        for i in range(10)
+    assert bind_target_to_progress(
+        retryable_progress, early_target, now="2026-12-05T17:09:00+00:00"
+    ) is True
+
+    unsafe_progress = {
+        "status": "running",
+        "last_run_id": 902,
+        "enrich_mode": "initial_fixed",
+        "initial_target_max_id": 5_255_705,
+        "initial_target_source_census_run_id": 46679499575,
+        "worker_cycles": {
+            str(i): {"start_cursor": 242336, "wrapped": False, "completed": False}
+            for i in range(10)
+        },
+        "latest_workers": {
+            str(i): {
+                "cursor_end": 3_210_000 + i,
+                "err": 1 if i == 4 else 0,
+                "probe429": 0,
+                "pending": 0,
+                "abort_reason": None,
+                "retry_count": 4 if i == 4 else 0,
+            }
+            for i in range(10)
+        },
     }
     try:
         bind_target_to_progress(unsafe_progress, early_target)
     except ValueError:
         pass
     else:
-        raise AssertionError("early maintenance accepted a worker with fetch errors")
+        raise AssertionError("early maintenance accepted an error outside the retry cursor")
 
 
 if __name__ == "__main__":
