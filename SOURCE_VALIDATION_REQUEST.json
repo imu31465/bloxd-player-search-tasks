@@ -1,5 +1,5 @@
 {
-  "source_sha": "cae44f87451ec861fa3b69f43ec48af1879bb372",
-  "purpose": "Validate the HyperRank support candidate for bloxd-player-search PR #24.",
-  "note": "Public GitHub-hosted candidate-validation workflow only: compileall, full unit/SQLite suite, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes, no private-repository Actions, no paid runners, and no billing or spending-control changes."
+  "source_sha": "86f7d3bd516d03c37b17aa8c8aa215d6dba6520b",
+  "purpose": "Validate compact distributed profile-attempt storage for PS storage recovery.",
+  "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shards. No production Neon access or writes; no private-repository Actions, paid runners, or billing changes."
 }
