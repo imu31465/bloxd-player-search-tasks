@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Reject unsafe apply selection
-        if: ${{ inputs.apply }} && inputs.operation != 'cleanup'
+        if: ${{ inputs.apply == true && inputs.operation != 'cleanup' }}
         run: |
           echo "::error::apply=true is accepted only with operation=cleanup."
           exit 1
@@ -112,7 +112,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements.txt
 
       - name: Audit only (default; no database rows changed)
-        if: ${{ inputs.apply }} != true
+        if: ${{ inputs.apply != true }}
         working-directory: source
         env:
           DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
@@ -131,7 +131,7 @@ jobs:
           python tools/run_masked.py tools/vacuum_meta_storage.py
 
       - name: Delete only expired profile-attempt markers, then compact meta
-        if: ${{ inputs.apply }} == true
+        if: ${{ inputs.apply == true }}
         working-directory: source
         env:
           DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
