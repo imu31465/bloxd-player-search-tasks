@@ -4,8 +4,8 @@
   "starting_run_id": 45324488471,
   "total_runs_observed": 897,
   "completed_shards": [],
-  "last_run_id": 47558387291,
-  "last_seen_at": "2026-12-05T19:23:41.968767+00:00",
+  "last_run_id": 47559359883,
+  "last_seen_at": "2026-12-05T19:31:32.593787+00:00",
   "latest_workers": {
     "0": {
       "cursor_start": 3262240,
@@ -196,5 +196,12 @@
   "maintenance_transition_kind": "operator-authorized-cursor-preserving-handoff",
   "maintenance_activation_run_id": 47548111586,
   "maintenance_overlap_run_id": 47549014438,
-  "latest_live_max_id": 5780104
+  "latest_live_max_id": 5780104,
+  "consecutive_workflow_failures": 1,
+  "last_failed_run": {
+    "run_id": 47559359883,
+    "event": "workflow_dispatch",
+    "conclusion": "failure",
+    "consecutive_failures": 1
+  }
 }
