@@ -25,7 +25,7 @@ The private application source and player data are not copied here.
 
 ## 2026-12-05 full-population rolling maintenance activation
 
-- The enrichment target is now in **\`maintenance\`** mode. After the last verified fixed-mode checkpoint, the controller preserves all ten committed v2 cursors and starts live-frontier full-profile refresh; it does not reset cursors or increase WAF/API concurrency.
+- The enrichment target is now in **`maintenance`** mode. After the last verified fixed-mode checkpoint, the controller preserves all ten committed v2 cursors and starts live-frontier full-profile refresh; it does not reset cursors or increase WAF/API concurrency.
 - One already-running fixed-watermark batch is explicitly identified in `ENRICH_TARGET.json` and is allowed to finish under its original watermark. Subsequent batches omit `--target-max-id` and read the current maximum player ID from the four-shard database on each run.
 - The ten modulo-10 workers keep traversing all stored player IDs. New Census discoveries are included as the live frontier advances; players discovered behind a worker's cursor are reached on the next wrap. Fetch-cap pending IDs remain at the persisted resume cursor.
 - The 24-hour `:ok` journal cooldown is a minimum repeat-fetch interval, **not** a promise that 5.3 million profiles are all refreshed within 24 hours. At the observed ~28–30k successful profile fetches/hour, one unskipped pass over ~5.3 million rows is roughly 7.5–8 days; actual duration varies with API/WAF conditions, skipped cooldown entries, and database growth.
