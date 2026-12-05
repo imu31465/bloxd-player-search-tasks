@@ -1,5 +1,5 @@
 {
-  "source_sha": "86f7d3bd516d03c37b17aa8c8aa215d6dba6520b",
-  "purpose": "Validate compact distributed profile-attempt storage for PS storage recovery.",
-  "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shards. No production Neon access or writes; no private-repository Actions, paid runners, or billing changes."
+  "source_sha": "2ede8fb2a513323375d06b87a80814ea7838726a",
+  "purpose": "Validate compact distributed profile-attempt storage and transactional Meta compaction.",
+  "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shard-writer integrations including the one-time Meta compaction regression. No production Neon access or writes; no private-repository Actions, paid runners, or billing changes."
 }
