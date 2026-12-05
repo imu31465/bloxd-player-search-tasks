@@ -1,43 +1,19 @@
-name: Meta storage maintenance
+name: Meta storage audit
 
 on:
   workflow_dispatch:
-    inputs:
-      operation:
-        description: "audit = report only; cleanup = prune expired attempt markers and compact control-shard meta"
-        type: choice
-        required: true
-        default: audit
-        options:
-          - audit
-          - cleanup
-      apply:
-        description: "Must be explicitly enabled before any expired cache rows are deleted or VACUUM FULL runs"
-        type: boolean
-        required: true
-        default: false
-
-concurrency:
-  group: meta-storage-maintenance
-  cancel-in-progress: false
 
 permissions:
   actions: read
   contents: read
 
 jobs:
-  maintain:
+  audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Check out task control repository
         uses: actions/checkout@v4
-
-      - name: Reject unsafe apply selection
-        if: ${{ inputs.apply == true && inputs.operation != 'cleanup' }}
-        run: |
-          echo "::error::apply=true is accepted only with operation=cleanup."
-          exit 1
 
       - name: Require paused enrichment and an idle writer fleet
         env:
@@ -54,9 +30,9 @@ jobs:
 
           progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
           if progress.get("status") != "paused":
-              raise SystemExit("Enrichment must be paused before meta maintenance.")
+              raise SystemExit("Enrichment must be paused before meta audit.")
           if progress.get("last_pause_reason") != "consecutive-enrich-workflow-failures":
-              raise SystemExit("Refusing maintenance: pause reason is not the verified storage-recovery state.")
+              raise SystemExit("Refusing audit: pause reason is not the verified storage-recovery state.")
 
           repo = os.environ["REPOSITORY"]
           request = urllib.request.Request(
@@ -82,16 +58,12 @@ jobs:
                   f"{run.get('name')} #{run.get('run_number')} ({run.get('status')})"
                   for run in active
               ]
-              raise SystemExit("Writer activity detected; refusing maintenance: " + ", ".join(labels))
+              raise SystemExit("Writer activity detected; refusing audit: " + ", ".join(labels))
 
-          print(
-              "Preflight passed: enrichment is paused, and no Census, Sweep, "
-              "or Enrich writer is queued or running."
-          )
-          print("Paused at Enrich run ID: " + str(progress.get("last_run_id")))
+          print("Preflight passed: enrichment is paused and no Census, Sweep, or Enrich writer is active.")
           PY
 
-      - name: Check out the private runner maintenance scripts
+      - name: Check out private runner audit scripts
         uses: actions/checkout@v4
         with:
           repository: imu31465/bloxd-player-search
@@ -111,8 +83,7 @@ jobs:
         working-directory: source
         run: python -m pip install --disable-pip-version-check -r requirements.txt
 
-      - name: Audit only (default; no database rows changed)
-        if: ${{ inputs.apply != true }}
+      - name: Report expired cache candidates without modifying data
         working-directory: source
         env:
           DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
@@ -127,26 +98,5 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
-          python tools/run_masked.py tools/prune_expired_meta_attempts.py --batch-size 5000
-          python tools/run_masked.py tools/vacuum_meta_storage.py
-
-      - name: Delete only expired profile-attempt markers, then compact meta
-        if: ${{ inputs.apply == true }}
-        working-directory: source
-        env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: >-
-            ["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
-          RATELIMIT_STORAGE_URI: memory://
-          APP_ENV: development
-          APP_PASSWORD: maintenance-driver-only-not-used-for-http
-          SECRET_KEY: maintenance-driver-only-not-used-for-http
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: |
-          set -euo pipefail
-          python tools/run_masked.py tools/prune_expired_meta_attempts.py --apply --batch-size 5000
-          python tools/run_masked.py tools/vacuum_meta_storage.py --apply
           python tools/run_masked.py tools/prune_expired_meta_attempts.py --batch-size 5000
           python tools/run_masked.py tools/vacuum_meta_storage.py
