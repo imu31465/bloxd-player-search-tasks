@@ -351,10 +351,18 @@ jobs:
               progress, target_config,
               now=datetime.now(timezone.utc).isoformat(),
           )
-          target_mode = target_config["mode"]
-          target_max_id = target_config["initial_target_max_id"]
           run_id = int(os.environ["RUN_ID"])
           run_event = os.environ["RUN_EVENT"]
+          # One explicitly identified in-flight fixed-mode batch may finish
+          # after the cursor-preserving maintenance handoff. Every later run
+          # must report live mode and use the database's current maximum ID.
+          target_mode = (
+              "initial_fixed"
+              if target_config["mode"] == "initial_fixed"
+              or run_id == target_config.get("maintenance_overlap_run_id")
+              else "maintenance"
+          )
+          target_max_id = target_config["initial_target_max_id"]
 
           all_log_text = "\n".join(
               path.read_text(encoding="utf-8", errors="replace")
@@ -562,7 +570,10 @@ jobs:
           progress["last_seen_at"] = datetime.now(timezone.utc).isoformat()
           progress["latest_workers"] = worker_state
           progress["completed_shards"] = sorted(completed)
-          progress["enrich_mode"] = target_mode
+          # Record the configured operating mode. target_mode above describes
+          # this specific run, which may be the single fixed-mode batch already
+          # in flight when maintenance was authorized.
+          progress["enrich_mode"] = target_config["mode"]
           if target_mode == "initial_fixed":
               # A task workflow already in flight during the source-first
               # rollout may have used live mode. Accept one homogeneous legacy
@@ -593,12 +604,17 @@ jobs:
               progress["status"] = "paused"
               progress["last_pause_reason"] = pause_reason
               dispatch = False
-          elif target_mode == "maintenance":
+          elif target_config["mode"] == "maintenance":
               # The journal cooldown keeps full-profile reads bounded while
-              # the rolling cursor continues to include newly discovered IDs.
+              # the rolling cursor continues across every existing and newly
+              # discovered player. Maintenance has no finite completion state.
               progress["status"] = "running"
               progress["last_pause_reason"] = None
               progress["completed_shards"] = []
+              for cycle in progress.get("worker_cycles", {}).values():
+                  if isinstance(cycle, dict):
+                      cycle["wrapped"] = False
+                      cycle["completed"] = False
               dispatch = True
           elif len(completed) == 10:
               # Worker summaries alone cannot satisfy final acceptance. This

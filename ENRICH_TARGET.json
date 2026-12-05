@@ -1,10 +1,13 @@
 {
   "schema_version": 1,
-  "mode": "initial_fixed",
+  "mode": "maintenance",
   "initial_target_max_id": 5255705,
   "source_census_run_id": 46679499575,
   "source_census_run_number": 74,
   "source_census_finalized_at": "2026-12-01T15:39:40Z",
-  "maintenance_authorized_at": null,
-  "note": "Immutable initial-refresh watermark from the finalized Census #74. Do not advance it when Census discovers newer IDs. Change mode to maintenance only after all ten fixed-target cycles and the final four-shard reconciliation are independently accepted."
+  "maintenance_authorized_at": "2026-12-05T17:41:30Z",
+  "maintenance_transition_policy": "after_run_commit",
+  "maintenance_after_run_id": 47548111586,
+  "maintenance_overlap_run_id": 47549014438,
+  "note": "Explicit operator-authorized cursor-preserving early handoff. Activate from the successfully recorded Enrich Run #905 cursors, retaining pending fetch-cap work. Permit only already-running Enrich Run #906 to finish under its original fixed watermark. All subsequent runs omit --target-max-id and use the live database maximum, continuously traversing all existing and newly discovered players. The original fixed-generation first pass and final four-shard acceptance are not being claimed as complete."
 }

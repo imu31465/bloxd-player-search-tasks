@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,25 @@ def load_target_config(path: str | Path = "ENRICH_TARGET.json") -> dict[str, Any
         raise ValueError("watermark and Census identifiers must be positive integers")
 
     finalized_at = _parse_timestamp(raw.get("source_census_finalized_at"), "source_census_finalized_at")
+    transition_policy = raw.get("maintenance_transition_policy", "verified_only")
+    if transition_policy not in {"verified_only", "after_run_commit"}:
+        raise ValueError("maintenance_transition_policy is invalid")
+
+    maintenance_after_run_id = None
+    maintenance_overlap_run_id = None
+    if transition_policy == "after_run_commit":
+        if mode != "maintenance":
+            raise ValueError("after_run_commit policy is valid only in maintenance mode")
+        try:
+            maintenance_after_run_id = int(raw["maintenance_after_run_id"])
+            maintenance_overlap_run_id = int(raw["maintenance_overlap_run_id"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "after_run_commit requires maintenance_after_run_id and maintenance_overlap_run_id"
+            ) from exc
+        if maintenance_after_run_id < 1 or maintenance_overlap_run_id <= maintenance_after_run_id:
+            raise ValueError("maintenance run IDs must be positive and overlap must follow activation")
+
     normalized: dict[str, Any] = {
         "schema_version": 1,
         "mode": mode,
@@ -50,6 +70,9 @@ def load_target_config(path: str | Path = "ENRICH_TARGET.json") -> dict[str, Any
         "source_census_run_number": census_run_number,
         "source_census_finalized_at": finalized_at,
         "maintenance_authorized_at": None,
+        "maintenance_transition_policy": transition_policy,
+        "maintenance_after_run_id": maintenance_after_run_id,
+        "maintenance_overlap_run_id": maintenance_overlap_run_id,
     }
 
     authorization = raw.get("maintenance_authorized_at")
@@ -71,7 +94,7 @@ def transition_to_maintenance(
     *,
     now: str | None = None,
 ) -> bool:
-    """Enter rolling maintenance only after explicit final-verification authorization."""
+    """Enter rolling maintenance after verification or an explicit safe handoff."""
     if target["mode"] != "maintenance":
         return False
     if progress.get("enrich_mode") == "maintenance":
@@ -79,10 +102,30 @@ def transition_to_maintenance(
     if not target.get("maintenance_authorized_at"):
         raise ValueError("maintenance mode requires maintenance_authorized_at")
 
-    if progress.get("status") != "final_verification_required":
-        raise ValueError("maintenance cannot start before initial full-pass final verification")
-    if set(progress.get("completed_shards", [])) != set(range(10)):
-        raise ValueError("maintenance transition requires all ten initial worker cycles complete")
+    policy = target.get("maintenance_transition_policy", "verified_only")
+    early_handoff = False
+    if policy == "after_run_commit":
+        activation_run_id = int(target["maintenance_after_run_id"])
+        if (
+            progress.get("status") == "running"
+            and int(progress.get("last_run_id") or 0) >= activation_run_id
+        ):
+            early_handoff = True
+        elif progress.get("status") == "running":
+            # The specifically authorized checkpoint has not been recorded yet.
+            # Keep processing with the existing fixed watermark until it is.
+            return False
+        else:
+            raise ValueError("early maintenance handoff requires a running cursor chain")
+    elif policy != "verified_only":
+        raise ValueError("unsupported maintenance transition policy")
+
+    verified_handoff = (
+        progress.get("status") == "final_verification_required"
+        and set(progress.get("completed_shards", [])) == set(range(10))
+    )
+    if not early_handoff and not verified_handoff:
+        raise ValueError("maintenance requires final verification or an explicit after-run handoff")
 
     latest = progress.get("latest_workers")
     cycles = progress.get("worker_cycles")
@@ -95,10 +138,29 @@ def transition_to_maintenance(
         cycle = cycles.get(worker_id)
         if not isinstance(worker, dict) or not isinstance(cycle, dict):
             raise ValueError(f"maintenance transition is missing worker {worker_id}")
-        if any(int(worker.get(key, 0) or 0) != 0 for key in ("err", "probe429", "pending")):
-            raise ValueError(f"maintenance transition has unresolved outcomes for worker {worker_id}")
-        if cycle.get("completed") is not True or cycle.get("wrapped") is not True:
-            raise ValueError(f"maintenance transition has incomplete initial cycle for worker {worker_id}")
+
+        err = int(worker.get("err", 0) or 0)
+        probe429 = int(worker.get("probe429", 0) or 0)
+        pending = int(worker.get("pending", 0) or 0)
+        abort_reason = worker.get("abort_reason")
+        if err or probe429:
+            raise ValueError(f"maintenance transition has unresolved fetch errors for worker {worker_id}")
+        if early_handoff:
+            # Bounded fetch-cap/cooldown work is safe to carry forward because
+            # enrich_profiles.py commits the earliest pending ID as the cursor.
+            if pending and not (
+                abort_reason is None
+                or re.fullmatch(r"fetch cap [0-9]+ reached", str(abort_reason))
+            ):
+                raise ValueError(
+                    f"maintenance transition has non-resumable pending work for worker {worker_id}"
+                )
+        else:
+            if pending:
+                raise ValueError(f"maintenance transition has pending outcomes for worker {worker_id}")
+            if cycle.get("completed") is not True or cycle.get("wrapped") is not True:
+                raise ValueError(f"maintenance transition has incomplete initial cycle for worker {worker_id}")
+
         cursor = int(worker.get("cursor_end") or 0)
         if cursor < 1:
             raise ValueError(f"maintenance transition has invalid cursor for worker {worker_id}")
@@ -113,12 +175,17 @@ def transition_to_maintenance(
     progress["enrich_mode"] = "maintenance"
     progress["maintenance_authorized_at"] = target["maintenance_authorized_at"]
     progress["maintenance_started_at"] = now or datetime.now(timezone.utc).isoformat()
+    if early_handoff:
+        progress["maintenance_transition_kind"] = "operator-authorized-cursor-preserving-handoff"
+        progress["maintenance_activation_run_id"] = int(target["maintenance_after_run_id"])
+        progress["maintenance_overlap_run_id"] = int(target["maintenance_overlap_run_id"])
+    else:
+        progress["maintenance_transition_kind"] = "verified-initial-pass"
     progress["status"] = "running"
     progress["last_pause_reason"] = None
     progress.pop("final_verification_required_at", None)
     progress.pop("completed_at", None)
     return True
-
 
 def bind_target_to_progress(
     progress: dict[str, Any],
@@ -199,6 +266,71 @@ def _self_test() -> None:
         pass
     else:
         raise AssertionError("maintenance started without final-verification gate")
+
+    early_progress = {
+        "status": "running",
+        "last_run_id": 901,
+        "enrich_mode": "initial_fixed",
+        "initial_target_max_id": 5_255_705,
+        "initial_target_source_census_run_id": 46679499575,
+        "worker_cycles": {
+            str(i): {"start_cursor": 242336, "wrapped": False, "completed": False}
+            for i in range(10)
+        },
+        "latest_workers": {
+            str(i): {
+                "cursor_end": 3_200_000 + i,
+                "err": 0,
+                "probe429": 0,
+                "pending": 600,
+                "abort_reason": "fetch cap 400 reached",
+            }
+            for i in range(10)
+        },
+    }
+    early_target = dict(
+        fixed,
+        mode="maintenance",
+        maintenance_authorized_at="2026-12-05T17:00:00Z",
+        maintenance_transition_policy="after_run_commit",
+        maintenance_after_run_id=902,
+        maintenance_overlap_run_id=903,
+    )
+    assert bind_target_to_progress(early_progress, early_target) is False
+    assert early_progress["enrich_mode"] == "initial_fixed"
+    early_progress["last_run_id"] = 902
+    assert bind_target_to_progress(
+        early_progress, early_target, now="2026-12-05T17:08:00+00:00"
+    ) is True
+    assert early_progress["enrich_mode"] == "maintenance"
+    assert early_progress["maintenance_activation_run_id"] == 902
+    assert early_progress["worker_cycles"]["0"]["start_cursor"] == 3_200_000
+    assert early_progress["worker_cycles"]["0"]["completed"] is False
+
+    unsafe_progress = dict(early_progress)
+    unsafe_progress["enrich_mode"] = "initial_fixed"
+    unsafe_progress["status"] = "running"
+    unsafe_progress["last_run_id"] = 902
+    unsafe_progress["worker_cycles"] = {
+        str(i): {"start_cursor": 242336, "wrapped": False, "completed": False}
+        for i in range(10)
+    }
+    unsafe_progress["latest_workers"] = {
+        str(i): {
+            "cursor_end": 3_200_000 + i,
+            "err": 1 if i == 4 else 0,
+            "probe429": 0,
+            "pending": 600,
+            "abort_reason": "fetch cap 400 reached",
+        }
+        for i in range(10)
+    }
+    try:
+        bind_target_to_progress(unsafe_progress, early_target)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("early maintenance accepted a worker with fetch errors")
 
 
 if __name__ == "__main__":
