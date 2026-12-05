@@ -1,5 +1,5 @@
 {
-  "source_sha": "2ede8fb2a513323375d06b87a80814ea7838726a",
-  "purpose": "Validate compact distributed profile-attempt storage and transactional Meta compaction.",
+  "source_sha": "d2f529fb610aff8af1d4dd5bbe836666bce9aa72",
+  "purpose": "Validate compact distributed profile-attempt storage, transactional Meta compaction, and CLI import path.",
   "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shard-writer integrations including the one-time Meta compaction regression. No production Neon access or writes; no private-repository Actions, paid runners, or billing changes."
 }
