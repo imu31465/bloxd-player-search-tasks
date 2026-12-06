@@ -1,5 +1,5 @@
 {
-  "source_sha": "d2f529fb610aff8af1d4dd5bbe836666bce9aa72",
-  "purpose": "Validate compact distributed profile-attempt storage, transactional Meta compaction, and CLI import path.",
-  "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shard-writer integrations including the one-time Meta compaction regression. No production Neon access or writes; no private-repository Actions, paid runners, or billing changes."
+  "source_sha": "a8a4c7355a0b86d07b36fdfe9fe87c9f83f2101f",
+  "purpose": "Validate distributed per-player fetch-attempt cache, legacy Meta fallback, migration CLI import path, and off-control-shard routing.",
+  "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes."
 }
