@@ -1,5 +1,5 @@
 {
-  "source_sha": "a8a4c7355a0b86d07b36fdfe9fe87c9f83f2101f",
-  "purpose": "Validate distributed per-player fetch-attempt cache, legacy Meta fallback, migration CLI import path, and off-control-shard routing.",
-  "note": "Public GitHub-hosted validation only: compileall, all unit/SQLite tests, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes."
+  "source_sha": "b47a3256a7a1512a678452253faff8cf90890567",
+  "purpose": "Validate stable distributed per-player fetch-attempt routing, legacy Meta fallback, CLI import modes, and four-shard PostgreSQL writer behavior.",
+  "note": "Public GitHub-hosted validation only: compileall, script/module CLI import checks, all unit/SQLite tests, and four disposable PostgreSQL 16 shard-writer integrations. No production Neon access or writes."
 }
