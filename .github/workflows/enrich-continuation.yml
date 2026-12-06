@@ -314,7 +314,7 @@ jobs:
           gates = [job for job in jobs if job.get('name') == 'cutover-gate']
           workers = {}
           for job in jobs:
-              match = re.fullmatch(r"drip \\(([0-9])\\)", job.get("name", ""))
+              match = re.fullmatch(r"drip \(([0-9])\)", job.get("name", ""))
               if match:
                   workers[int(match.group(1))] = job['id']
           if len(gates) != 1 or set(workers) != set(range(10)):
