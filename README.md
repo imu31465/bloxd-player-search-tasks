@@ -2957,3 +2957,22 @@ Task workflow PR [#9](https://github.com/imu31465/bloxd-player-search-tasks/pull
 The public `source-pr-validation.yml` workflow now validates production secret presence and URL structure only. Its previous scheduled-runner check opened the four production Neon connections to execute a read-only schema-grant `SELECT`; even though it did not write data, that read could overlap a live Enrich/Census/Sweep writer. The connection step and PostgreSQL client installation have been removed. Validation remains on public GitHub-hosted runners and disposable PostgreSQL 16 service containers; no production Neon connection is needed for source validation.
 
 The shared workflow regression test now fails if `source-pr-validation.yml` reintroduces production connection code or the former read-only `SELECT` step. This preserves the hard rule that production Neon is never queried while a writer or continuation controller is active or queued.
+
+
+## Fetch-attempt journal storage recovery — 2026-12-06
+
+Enrich remains paused after DiskFull failures on shard-01. The root cause was the shared control-plane `Meta` table holding approximately 2.4 million `bloxd_fetch_<id>` cooldown markers (the same per-player cache used by Enrich, Sweep, and the on-demand profile refresher). The other three Neon projects have substantially more available space.
+
+The private source runner now routes these per-player markers to a compact `player_fetch_attempts` table on shard-02, shard-03, or shard-04. shard-01 remains the control plane for census and cursor keys, and the new attempt table is deliberately not created on that saturated project. The 24-hour success cooldown and 10-minute error/gone cooldown remain unchanged. During migration, reads prefer the distributed table and fall back to the old Meta marker when a copy has not yet been completed. Writes go only to the distributed table.
+
+The one-time migration is designed as three separate phases:
+
+1. `audit`: read-only validation of legacy marker shape, row counts, destination table sizes, and available capacity.
+2. `copy`: additive/idempotent copy to the distributed shards; it verifies every legacy marker and leaves all old Meta rows untouched.
+3. `compact`: verifies the copy again, then transactionally replaces shard-01 Meta with its non-journal control rows only. This avoids `VACUUM FULL` and its temporary-space requirement. The workflow requires a separate manual dispatch and the exact confirmation `COMPACT-SHARD-01-META`.
+
+The guarded workflow is `.github/workflows/fetch-journal-migration.yml`. It refuses to run unless Enrich is paused for the known consecutive storage failures and Census, Sweep, Enrich, and the continuation controller are all idle. The request file currently starts with the read-only audit phase.
+
+Private source candidate validation is requested for exact source head `a8a4c7355a0b86d07b36fdfe9fe87c9f83f2101f` via `SOURCE_VALIDATION_REQUEST.json`. This validation uses public GitHub-hosted runners and disposable PostgreSQL services only; it does not connect to production Neon.
+
+**Current state:** implementation and migration tooling are committed; the read-only audit is requested. No production attempt markers, profiles, snapshots, or cursor rows have been changed by this migration. Enrich must remain paused until the migration copy and compaction are independently verified and Neon confirms the storage headroom is back.
