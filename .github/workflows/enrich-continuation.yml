@@ -42,6 +42,9 @@ jobs:
       - name: Test immutable enrichment watermark and maintenance transition
         run: python3 .github/scripts/enrich_target.py --self-test
 
+      - name: Test disabled Enrich cutover gate handling
+        run: python3 .github/scripts/enrich_gate.py --self-test
+
       - name: Download exact gate and worker logs by job ID
         id: plan
         env:
@@ -275,22 +278,58 @@ jobs:
 
           python3 - <<'PY' > /tmp/enrich-run-logs/jobs.txt
           import json
+          import os
           import re
+          import sys
+          from datetime import datetime, timezone
           from pathlib import Path
-          data = json.loads(Path("/tmp/enrich-run-logs/jobs.json").read_text(encoding="utf-8"))
-          jobs = data.get("jobs", [])
-          gates = [job for job in jobs if job.get("name") == "cutover-gate"]
+
+          sys.path.insert(0, str(Path('.github/scripts').resolve()))
+          from enrich_gate import is_disabled_gate_only_run
+
+          data = json.loads(Path('/tmp/enrich-run-logs/jobs.json').read_text(encoding='utf-8'))
+          jobs = data.get('jobs', [])
+          cutover = json.loads(Path('CUTOVER.json').read_text(encoding='utf-8'))
+          if is_disabled_gate_only_run(jobs, cutover.get('enabled')):
+              progress_path = Path('ENRICH_PROGRESS.json')
+              progress = json.loads(progress_path.read_text(encoding='utf-8'))
+              run_id = int(os.environ.get('RUN_ID') or 0)
+              last_run_id = int(progress.get('last_run_id') or 0)
+              if run_id > last_run_id:
+                  progress['last_run_id'] = run_id
+                  progress['last_seen_at'] = datetime.now(timezone.utc).isoformat()
+                  progress['total_runs_observed'] = int(progress.get('total_runs_observed', 0)) + 1
+                  progress['last_gate_only_run_id'] = run_id
+                  progress['last_gate_only_reason'] = 'cutover-disabled'
+                  progress_path.write_text(
+                      json.dumps(progress, indent=2, ensure_ascii=False) + '\n',
+                      encoding='utf-8',
+                  )
+                  print(f'Recorded gate-only Enrich run {run_id}; pause state preserved.', file=sys.stderr)
+              Path('/tmp/enrich-run-logs/gate-only.txt').write_text(
+                  'cutover-disabled-no-op\n', encoding='utf-8'
+              )
+              raise SystemExit(0)
+
+          gates = [job for job in jobs if job.get('name') == 'cutover-gate']
           workers = {}
           for job in jobs:
-              match = re.fullmatch(r"drip \(([0-9])\)", job.get("name", ""))
+              match = re.fullmatch(r'drip \\(([0-9])\\)', job.get('name', ''))
               if match:
-                  workers[int(match.group(1))] = job["id"]
+                  workers[int(match.group(1))] = job['id']
           if len(gates) != 1 or set(workers) != set(range(10)):
-              raise SystemExit("workflow run is missing the expected gate or ten worker jobs")
-          print("gate.txt " + str(gates[0]["id"]))
+              raise SystemExit('workflow run is missing the expected gate or ten worker jobs')
+          print('gate.txt ' + str(gates[0]['id']))
           for shard in range(10):
-              print(f"drip-{shard}.txt {workers[shard]}")
+              print(f'drip-{shard}.txt {workers[shard]}')
           PY
+
+          if [[ -s /tmp/enrich-run-logs/gate-only.txt ]]; then
+            echo 'dispatch=false' >> "$GITHUB_OUTPUT"
+            echo 'reason=cutover-disabled-no-op' >> "$GITHUB_OUTPUT"
+            echo 'Successful Enrich run was intentionally gated off; no writer jobs existed.'
+            exit 0
+          fi
 
           while read -r filename job_id; do
             archive="/tmp/enrich-run-logs/${filename%.txt}.zip"
