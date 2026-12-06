@@ -858,7 +858,7 @@ jobs:
 
       - name: Recover overdue census before another enrichment writer
         id: census-recovery
-        if: ${{ steps.plan.outcome == 'success' && steps.catch-up.outputs.pending != 'true' }}
+        if: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.dispatch == 'true' && steps.catch-up.outputs.pending != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
