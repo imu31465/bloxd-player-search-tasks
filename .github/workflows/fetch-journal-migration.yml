@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ps-fetch-journal-migration
+  group: player-search-writers
   cancel-in-progress: false
 
 jobs:
