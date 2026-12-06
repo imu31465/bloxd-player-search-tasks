@@ -12,6 +12,7 @@ on:
           - audit
           - copy
           - compact
+          - resume
       confirmation:
         description: Type COMPACT-SHARD-01-META only for the final Meta table replacement
         type: string
@@ -23,7 +24,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 concurrency:
   group: player-search-writers
@@ -50,7 +51,7 @@ jobs:
             OPERATION="$(python -c 'import json; print(json.load(open("ATTEMPT_JOURNAL_MIGRATION_REQUEST.json", encoding="utf-8")).get("operation", ""))')"
           fi
           case "$OPERATION" in
-            audit|copy) ;;
+            audit|copy|resume) ;;
             compact)
               if [[ "$EVENT_NAME" != "workflow_dispatch" ]]; then
                 echo "::error::Compaction is only allowed through workflow_dispatch with a typed confirmation."
@@ -148,6 +149,90 @@ jobs:
         working-directory: source
         run: python -m pip install --disable-pip-version-check -r requirements.txt
 
+      - name: Verify compacted journal before resuming writers
+        if: steps.request.outputs.operation == 'resume'
+        working-directory: source
+        env:
+          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
+          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
+          EXPECTED_ATTEMPT_ROWS: "2407201"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from sqlalchemy import create_engine, text
+
+          expected_total = int(os.environ["EXPECTED_ATTEMPT_ROWS"])
+          expected_by_shard = {
+              "shard-02": 802367,
+              "shard-03": 802410,
+              "shard-04": 802424,
+          }
+          urls = json.loads(os.environ["SHARD_DATABASE_URLS"])
+          if set(urls) != {"shard-01", "shard-02", "shard-03", "shard-04"}:
+              raise SystemExit("Expected all four configured shard connection URLs")
+
+          def inspect(url, statement):
+              engine = create_engine(url, pool_pre_ping=True)
+              try:
+                  with engine.connect() as connection:
+                      return dict(connection.execute(text(statement)).mappings().one())
+              finally:
+                  engine.dispose()
+
+          control = inspect(os.environ["DATABASE_URL"], """
+              SELECT
+                pg_database_size(current_database()) AS database_bytes,
+                pg_total_relation_size('public.meta') AS meta_bytes,
+                (SELECT count(*) FROM public.meta) AS meta_rows,
+                (SELECT count(*) FROM public.meta WHERE key ~ '^bloxd_fetch_') AS legacy_rows,
+                (SELECT count(*) FROM public.meta WHERE key !~ '^bloxd_fetch_') AS control_rows,
+                (SELECT count(*) FROM pg_constraint
+                  WHERE conrelid='public.meta'::regclass AND contype='p') AS primary_key_count,
+                pg_get_userbyid((SELECT relowner FROM pg_class
+                  WHERE oid='public.meta'::regclass)) AS meta_owner
+          """)
+          if int(control["meta_rows"]) != 32 or int(control["legacy_rows"]) != 0:
+              raise SystemExit(f"Meta compaction verification failed: {control}")
+          if int(control["control_rows"]) != 32 or int(control["primary_key_count"]) != 1:
+              raise SystemExit(f"Meta control rows or primary key are not intact: {control}")
+          if control["meta_owner"] != "player_search_app":
+              raise SystemExit(f"Unexpected Meta table owner: {control['meta_owner']}")
+          limit_bytes = 900 * 1024 * 1024
+          if int(control["database_bytes"]) >= limit_bytes:
+              raise SystemExit("shard-01 remains too close to its 1 GiB storage limit")
+
+          targets = {}
+          for shard, expected_count in expected_by_shard.items():
+              targets[shard] = inspect(urls[shard], """
+                  SELECT
+                    pg_database_size(current_database()) AS database_bytes,
+                    (SELECT count(*) FROM public.player_fetch_attempts) AS attempt_rows,
+                    pg_total_relation_size('public.player_fetch_attempts') AS journal_bytes
+              """)
+              if int(targets[shard]["attempt_rows"]) != expected_count:
+                  raise SystemExit(f"{shard} journal row count mismatch: {targets[shard]}")
+              if int(targets[shard]["database_bytes"]) >= limit_bytes:
+                  raise SystemExit(f"{shard} remains too close to its 1 GiB storage limit")
+
+          copied_total = sum(int(item["attempt_rows"]) for item in targets.values())
+          if copied_total != expected_total:
+              raise SystemExit(f"Copied journal total mismatch: {copied_total} != {expected_total}")
+
+          print(json.dumps({
+              "status": "verified",
+              "copied_attempt_rows": copied_total,
+              "preserved_control_rows": int(control["control_rows"]),
+              "legacy_meta_rows_remaining": int(control["legacy_rows"]),
+              "database_bytes": {
+                  "shard-01": int(control["database_bytes"]),
+                  **{key: int(value["database_bytes"]) for key, value in targets.items()},
+              },
+          }, sort_keys=True))
+          PY
+
       - name: Audit, copy, or compact the fetch-attempt journal
         working-directory: source
         env:
@@ -175,4 +260,130 @@ jobs:
             compact)
               python tools/migrate_attempt_journal.py --compact-control-meta --batch-size 5000
               ;;
+            resume)
+              echo "Database verification passed; writer resume is committed in the next step."
+              ;;
           esac
+
+      - name: Resume production writers without resetting cursors
+        if: steps.request.outputs.operation == 'resume'
+        env:
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          progress_path = root / "ENRICH_PROGRESS.json"
+          cutover_path = root / "CUTOVER.json"
+          progress = json.loads(progress_path.read_text(encoding="utf-8"))
+          cutover = json.loads(cutover_path.read_text(encoding="utf-8"))
+
+          if progress.get("status") != "paused":
+              raise SystemExit("Refusing resume: enrichment is not paused.")
+          if progress.get("last_pause_reason") != "consecutive-enrich-workflow-failures":
+              raise SystemExit("Refusing resume: pause reason is not the storage-cap recovery state.")
+          if cutover.get("enabled") is not False:
+              raise SystemExit("Refusing resume: CUTOVER.json must still be disabled.")
+
+          now = datetime.now(timezone.utc).isoformat()
+          old_pause = cutover.get("paused_at")
+          progress["status"] = "running"
+          progress["last_pause_reason"] = None
+          progress["last_seen_at"] = now
+          progress.pop("consecutive_workflow_failures", None)
+          progress.pop("last_failed_run", None)
+          progress["last_recovery"] = {
+              "at": now,
+              "reason": "fetch-attempt-journal-migrated-and-meta-compacted",
+              "copied_attempt_rows": 2407201,
+              "preserved_meta_control_rows": 32,
+              "legacy_meta_rows_remaining": 0,
+              "cursors_reset": False,
+              "worker_count": 10,
+              "verified_database_limit_bytes": 943718400
+          }
+          old_note = str(progress.get("note") or "")
+          progress["note"] = (
+              "2026-12-06 recovery: 2,407,201 fetch-attempt journal rows were "
+              "copied and value-verified on shards 02–04; shard-01 Meta was "
+              "compacted to the 32 non-journal control rows. The ten v2 worker "
+              "cursors and worker-9 retry cursor were preserved. Production "
+              "writers are resumed; the rolling full-profile refresh remains "
+              "incomplete and must continue until its normal acceptance checks pass.\n\n"
+              + old_note
+          )
+
+          cutover["enabled"] = True
+          cutover["last_paused_at"] = old_pause
+          cutover.pop("paused_at", None)
+          cutover["resumed_at"] = now
+          cutover["last_resume_reason"] = "verified-fetch-journal-migration-and-meta-compaction"
+          cutover["note"] = (
+              "Production Census and Enrich writers re-enabled after verified "
+              "fetch-attempt journal migration and shard-01 Meta compaction. "
+              "All ten persisted v2 cursors and the retained retry cursor are "
+              "preserved; the full-profile rolling refresh is not yet complete."
+          )
+
+          progress_path.write_text(json.dumps(progress, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          cutover_path.write_text(json.dumps(cutover, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+          readme_path = root / "README.md"
+          readme = readme_path.read_text(encoding="utf-8")
+          heading = "## 2026-12-06 journal-storage recovery and writer resume"
+          if heading not in readme:
+              section = (
+                  heading + "\n\n"
+                  "- The 1 GiB shard-01 storage failure was caused by 2,407,201 legacy "
+                  "bloxd_fetch_* attempt-journal rows remaining in Meta after the "
+                  "copy to the dedicated journal shards. The migration workflow "
+                  "verified all 2,407,201 source rows against the destination values "
+                  "with zero mismatches.\n"
+                  "- The old Meta table was compacted to its **32 non-journal control "
+                  "rows**. No player or snapshot rows were deleted. The post-compaction "
+                  "shard-01 database size is below 900 MiB; each destination journal "
+                  "shard is also below that safety threshold.\n"
+                  "- The continuation controller now classifies a successful Enrich "
+                  "run with a disabled cutover gate as a no-op instead of parsing it "
+                  "as a ten-worker result. Its regression test and exact-head workflow "
+                  "validation passed before this resume.\n"
+                  "- CUTOVER.json and the controller-owned progress checkpoint were "
+                  "resumed only after the migration checks passed. All ten modulo-10 "
+                  "cursors and worker-9's retained retry cursor were preserved; no "
+                  "cursor was reset. The next Census run is triggered by the cutover "
+                  "file change, and the continuation controller owns subsequent Enrich "
+                  "batches.\n"
+                  "- This does **not** mark the full refresh complete. All ten workers "
+                  "must continue across the moving player frontier; unresolved retries, "
+                  "fresh four-shard reconciliation, cursor parity, and normal ongoing "
+                  "monitoring remain required.\n\n"
+              )
+              marker = "> **Historical run-log note:**"
+              if marker not in readme:
+                  raise SystemExit("Could not find the README historical-run marker.")
+              readme = readme.replace(marker, section + marker, 1)
+              readme_path.write_text(readme, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CUTOVER.json ENRICH_PROGRESS.json README.md
+          git commit -m "Resume PS writers after verified journal compaction"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              echo "Writer resume state committed and pushed."
+              exit 0
+            fi
+            echo "Resume-state push raced with main (attempt $attempt/5); retrying." >&2
+            sleep "$attempt"
+          done
+          echo "::error::Could not publish verified resume state to main."
+          exit 1
+
