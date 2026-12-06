@@ -2989,3 +2989,6 @@ The read-only inventory completed successfully in migration Run #1:
 - The destination journal table is present and empty on shard-02..04 (8,192 B each); no journal table was created on shard-01.
 
 The largest destination is about 700.9 MiB, below the copy workflow's 900 MiB stop threshold and the 1 GiB Neon project limit. Copy is now requested as a separate, additive phase. The legacy source remains intact until every row is copied and re-read from its mapped destination.
+
+
+The task-side `CUTOVER.json` is also temporarily set to `enabled: false` while this recovery runs. This stops any newly scheduled Census / Enrich / Sweep writer from restarting as soon as the copy lock releases. Census Run #140 was observed cancelled by the gate; the queued Sweep Run #20 will pass through the same disabled gate. Re-enable only after the legacy Meta compaction and post-maintenance storage/cursor verification.
