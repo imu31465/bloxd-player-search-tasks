@@ -13,6 +13,14 @@ which is Pandra-only.
 This repository contains workflow definitions and operational records only.
 The private application source and player data are not copied here.
 
+## 2026-12-06 journal-storage recovery and writer resume
+
+- The 1 GiB shard-01 storage failure was caused by 2,407,201 legacy bloxd_fetch_* attempt-journal rows remaining in Meta after the copy to the dedicated journal shards. The migration workflow verified all 2,407,201 source rows against the destination values with zero mismatches.
+- The old Meta table was compacted to its **32 non-journal control rows**. No player or snapshot rows were deleted. The post-compaction shard-01 database size is below 900 MiB; each destination journal shard is also below that safety threshold.
+- The continuation controller now classifies a successful Enrich run with a disabled cutover gate as a no-op instead of parsing it as a ten-worker result. Its regression test and exact-head workflow validation passed before this resume.
+- CUTOVER.json and the controller-owned progress checkpoint were resumed only after the migration checks passed. All ten modulo-10 cursors and worker-9's retained retry cursor were preserved; no cursor was reset. The next Census run is triggered by the cutover file change, and the continuation controller owns subsequent Enrich batches.
+- This does **not** mark the full refresh complete. All ten workers must continue across the moving player frontier; unresolved retries, fresh four-shard reconciliation, cursor parity, and normal ongoing monitoring remain required.
+
 > **Historical run-log note:** dated sections below preserve what each older
 > run actually did at that time. Current enrichment uses ten full-profile
 > modulo-10 cursor workers in the versioned `census_enrich_cursor_v2`
