@@ -404,6 +404,7 @@ jobs:
       - name: Dispatch first Census after restoring production writer gate
         if: steps.request.outputs.operation == 'trigger-census'
         env:
+          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
