@@ -2992,3 +2992,15 @@ The largest destination is about 700.9 MiB, below the copy workflow's 900 MiB st
 
 
 The task-side `CUTOVER.json` is also temporarily set to `enabled: false` while this recovery runs. This stops any newly scheduled Census / Enrich / Sweep writer from restarting as soon as the copy lock releases. Census Run #140 was observed cancelled by the gate; the queued Sweep Run #20 will pass through the same disabled gate. Re-enable only after the legacy Meta compaction and post-maintenance storage/cursor verification.
+
+
+### Exact-head source validation — 2026-12-06
+
+The final private source code head before documentation-only commits, `03967c3a4c6c3da348b5d84eb7a26678a205839d`, passed candidate validation Run #40 / [47602623175](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/47602623175):
+
+- Python compile checks passed.
+- Migration CLI `--help` succeeded both as a script and as `python -m`.
+- All **98** unit and SQLite integration tests passed.
+- The integration test against four disposable PostgreSQL 16 shards passed, including off-control-shard journal writes and the absence of the new journal table on shard-01.
+
+The source-side `README_SYSTEMS.md` now documents the separated control Meta and distributed player-attempt journal layout. No production DB writes were part of candidate validation.
