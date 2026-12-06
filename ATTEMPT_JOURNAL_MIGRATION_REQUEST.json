@@ -1,0 +1,5 @@
+{
+  "operation": "audit",
+  "requested_at": "2026-12-06T03:00:00Z",
+  "purpose": "Read-only audit before additive copy of the legacy fetch-attempt journal."
+}
