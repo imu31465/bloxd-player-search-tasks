@@ -1,5 +1,5 @@
 {
-  "operation": "copy",
-  "requested_at": "2026-12-06T03:20:00Z",
-  "purpose": "Additively copy all validated legacy fetch-attempt markers to shard-02..04 and verify every row; keep shard-01 Meta untouched."
+  "operation": "resume",
+  "requested_at": "2026-12-06T12:30:00Z",
+  "purpose": "Resume only after the completed 2,407,201-row journal migration, zero-mismatch value verification, shard-01 Meta compaction, preserved 32 control rows, and post-compaction storage checks."
 }
