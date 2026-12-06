@@ -13,6 +13,7 @@ on:
           - copy
           - compact
           - resume
+          - trigger-census
       confirmation:
         description: Type COMPACT-SHARD-01-META only for the final Meta table replacement
         type: string
@@ -23,7 +24,7 @@ on:
       - "ATTEMPT_JOURNAL_MIGRATION_REQUEST.json"
 
 permissions:
-  actions: read
+  actions: write
   contents: write
 
 concurrency:
@@ -51,7 +52,7 @@ jobs:
             OPERATION="$(python -c 'import json; print(json.load(open("ATTEMPT_JOURNAL_MIGRATION_REQUEST.json", encoding="utf-8")).get("operation", ""))')"
           fi
           case "$OPERATION" in
-            audit|copy|resume) ;;
+            audit|copy|resume|trigger-census) ;;
             compact)
               if [[ "$EVENT_NAME" != "workflow_dispatch" ]]; then
                 echo "::error::Compaction is only allowed through workflow_dispatch with a typed confirmation."
@@ -66,10 +67,11 @@ jobs:
           echo "operation=$OPERATION" >> "$GITHUB_OUTPUT"
           echo "Requested operation: $OPERATION"
 
-      - name: Require paused enrichment and an idle writer/controller fleet
+      - name: Require the expected recovery state and an idle writer/controller fleet
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          OPERATION: ${{ steps.request.outputs.operation }}
         shell: bash
         run: |
           set -euo pipefail
@@ -80,10 +82,21 @@ jobs:
           from pathlib import Path
 
           progress = json.loads(Path("ENRICH_PROGRESS.json").read_text(encoding="utf-8"))
-          if progress.get("status") != "paused":
-              raise SystemExit("Enrichment must remain paused during the journal migration.")
-          if progress.get("last_pause_reason") != "consecutive-enrich-workflow-failures":
-              raise SystemExit("Refusing migration: pause reason is not the confirmed storage-cap failure.")
+          cutover = json.loads(Path("CUTOVER.json").read_text(encoding="utf-8"))
+          operation = os.environ["OPERATION"]
+
+          if operation == "trigger-census":
+              if progress.get("status") != "running" or progress.get("last_pause_reason") is not None:
+                  raise SystemExit("Refusing Census dispatch: enrichment must already be running.")
+              if cutover.get("enabled") is not True:
+                  raise SystemExit("Refusing Census dispatch: CUTOVER.json is not enabled.")
+          else:
+              if progress.get("status") != "paused":
+                  raise SystemExit("Enrichment must remain paused during the journal migration.")
+              if progress.get("last_pause_reason") != "consecutive-enrich-workflow-failures":
+                  raise SystemExit("Refusing migration: pause reason is not the confirmed storage-cap failure.")
+              if operation == "resume" and cutover.get("enabled") is not False:
+                  raise SystemExit("Refusing resume: CUTOVER.json must remain disabled until verification passes.")
 
           repo = os.environ["REPOSITORY"]
           request = urllib.request.Request(
@@ -97,8 +110,6 @@ jobs:
           with urllib.request.urlopen(request, timeout=30) as response:
               runs = json.load(response).get("workflow_runs", [])
 
-          # Census, Enrich, Sweep, and the continuation controller all need
-          # to be idle: a running controller can dispatch a writer after this check.
           protected_workflows = {426133178, 426133230, 426133266, 428603238}
           active_statuses = {"queued", "in_progress", "waiting", "requested"}
           active = [
@@ -111,9 +122,9 @@ jobs:
                   f"{run.get('name')} #{run.get('run_number')} ({run.get('status')})"
                   for run in active
               ]
-              raise SystemExit("Writer/controller activity detected; refusing migration: " + ", ".join(labels))
+              raise SystemExit("Writer/controller activity detected; refusing operation: " + ", ".join(labels))
 
-          print("Preflight passed: enrichment is paused and all database writers/controllers are idle.")
+          print(f"Preflight passed for {operation}: expected state confirmed and writer/controller fleet is idle.")
           PY
 
       - name: Require explicit confirmation for control Meta compaction
@@ -263,6 +274,9 @@ jobs:
             resume)
               echo "Database verification passed; writer resume is committed in the next step."
               ;;
+            trigger-census)
+              echo "Initial Census is dispatched by the final step."
+              ;;
           esac
 
       - name: Resume production writers without resetting cursors
@@ -386,4 +400,15 @@ jobs:
           done
           echo "::error::Could not publish verified resume state to main."
           exit 1
+
+      - name: Dispatch first Census after restoring production writer gate
+        if: steps.request.outputs.operation == 'trigger-census'
+        env:
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/${REPOSITORY}/actions/workflows/census.yml/dispatches" \
+            -f ref=main -f 'inputs[window]=0'
+          echo "Initial bounded Census dispatch accepted."
 
