@@ -2976,3 +2976,16 @@ The guarded workflow is `.github/workflows/fetch-journal-migration.yml`. It refu
 Private source candidate validation is requested for exact source head `a8a4c7355a0b86d07b36fdfe9fe87c9f83f2101f` via `SOURCE_VALIDATION_REQUEST.json`. This validation uses public GitHub-hosted runners and disposable PostgreSQL services only; it does not connect to production Neon.
 
 **Current state:** implementation and migration tooling are committed; the read-only audit is requested. No production attempt markers, profiles, snapshots, or cursor rows have been changed by this migration. Enrich must remain paused until the migration copy and compaction are independently verified and Neon confirms the storage headroom is back.
+
+
+### Audit result — 2026-12-06
+
+The read-only inventory completed successfully in migration Run #1:
+
+- Legacy `bloxd_fetch_*` rows on shard-01: **2,407,201**
+- Malformed markers: **0**
+- New destination journal rows before copy: **0** on all three destinations
+- Destination database sizes: shard-02 **735,199,232 B**, shard-03 **734,920,704 B**, shard-04 **735,133,696 B**
+- The destination journal table is present and empty on shard-02..04 (8,192 B each); no journal table was created on shard-01.
+
+The largest destination is about 700.9 MiB, below the copy workflow's 900 MiB stop threshold and the 1 GiB Neon project limit. Copy is now requested as a separate, additive phase. The legacy source remains intact until every row is copied and re-read from its mapped destination.
