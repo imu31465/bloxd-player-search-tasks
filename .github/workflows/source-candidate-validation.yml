@@ -142,6 +142,12 @@ jobs:
         working-directory: src
         run: python -m compileall -q app.py sharding.py cosmetics_codec.py tools tests
 
+      - name: Verify migration CLI imports in script and module modes
+        working-directory: src
+        run: |
+          python tools/migrate_attempt_journal.py --help >/dev/null
+          python -m tools.migrate_attempt_journal --help >/dev/null
+
       - name: Run the full unit and SQLite integration suite
         working-directory: src
         run: python -m unittest discover -s tests -v
