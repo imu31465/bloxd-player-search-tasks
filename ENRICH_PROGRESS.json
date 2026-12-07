@@ -2,130 +2,130 @@
   "status": "running",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
-  "total_runs_observed": 1085,
+  "total_runs_observed": 1086,
   "completed_shards": [],
-  "last_run_id": 47850200299,
-  "last_seen_at": "2026-12-07T15:15:47.551697+00:00",
+  "last_run_id": 47851919567,
+  "last_seen_at": "2026-12-07T15:27:28.226756+00:00",
   "latest_workers": {
     "0": {
-      "cursor_start": 4090970,
-      "cursor_end": 4094970,
+      "cursor_start": 4094970,
+      "cursor_end": 4097400,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 13,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:14:53.8584422Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 name 3), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4090970->4094970 · 357s · DB 16 batch(es) / 34.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=0/10]",
-      "retry_count": 0
+      "pending": 760,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:41.4695759Z 🧬 bloxd enrich: ok 240, changed 240 (colour 240 cosmetics 240 name 2 games 1), refreshed 240, snapshots 240, gone 0, err 13, skipped 0, pending 760 · target_mode=live target_max_id=5995804 · cursor 4094970->4097400 · 587s · DB 10 batch(es) / 10.5s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=0/10]",
+      "retry_count": 1
     },
     "1": {
-      "cursor_start": 4084871,
-      "cursor_end": 4089131,
+      "cursor_start": 4089131,
+      "cursor_end": 4091831,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 15,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:14:48.1571870Z 🧬 bloxd enrich: ok 400, changed 400 (name 5 colour 400 cosmetics 399 games 3), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4084871->4089131 · 369s · DB 16 batch(es) / 29.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=1/10]",
-      "retry_count": 0
+      "pending": 743,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:26.5959054Z 🧬 bloxd enrich: ok 257, changed 257 (colour 257 cosmetics 257 games 1 name 1), refreshed 257, snapshots 257, gone 0, err 15, skipped 0, pending 743 · target_mode=live target_max_id=5995804 · cursor 4089131->4091831 · 579s · DB 11 batch(es) / 19.7s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=1/10]",
+      "retry_count": 1
     },
     "2": {
-      "cursor_start": 4076012,
-      "cursor_end": 4080172,
+      "cursor_start": 4080172,
+      "cursor_end": 4082612,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 13,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:15:05.9719839Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 2 games 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4076012->4080172 · 377s · DB 16 batch(es) / 11.1s · ABORTED (fetch cap 400 reached) [mode=cursor shard=2/10]",
-      "retry_count": 0
+      "pending": 757,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:25.9745677Z 🧬 bloxd enrich: ok 243, changed 243 (colour 243 cosmetics 242 name 3), refreshed 243, snapshots 243, gone 0, err 13, skipped 0, pending 757 · target_mode=live target_max_id=5995804 · cursor 4080172->4082612 · 582s · DB 10 batch(es) / 7.5s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=2/10]",
+      "retry_count": 1
     },
     "3": {
-      "cursor_start": 4100003,
-      "cursor_end": 4104023,
+      "cursor_start": 4104023,
+      "cursor_end": 4106493,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 14,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:14:42.5157825Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 name 6 games 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4100003->4104023 · 373s · DB 16 batch(es) / 8.7s · ABORTED (fetch cap 400 reached) [mode=cursor shard=3/10]",
-      "retry_count": 0
+      "pending": 762,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:26.2169568Z 🧬 bloxd enrich: ok 238, changed 238 (colour 238 cosmetics 238 name 1 games 2), refreshed 238, snapshots 238, gone 0, err 14, skipped 0, pending 762 · target_mode=live target_max_id=5995804 · cursor 4104023->4106493 · 575s · DB 10 batch(es) / 15.7s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=3/10]",
+      "retry_count": 1
     },
     "4": {
-      "cursor_start": 4081864,
-      "cursor_end": 4085874,
+      "cursor_start": 4085874,
+      "cursor_end": 4087474,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 13,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:15:05.0043648Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 398 name 4), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4081864->4085874 · 386s · DB 16 batch(es) / 15.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=4/10]",
-      "retry_count": 0
+      "pending": 763,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:25.6553116Z 🧬 bloxd enrich: ok 237, changed 237 (colour 237 cosmetics 236 name 5 games 1), refreshed 237, snapshots 237, gone 0, err 13, skipped 0, pending 763 · target_mode=live target_max_id=5995804 · cursor 4085874->4087474 · 581s · DB 10 batch(es) / 11.7s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=4/10]",
+      "retry_count": 1
     },
     "5": {
       "cursor_start": 4082295,
-      "cursor_end": 4082295,
+      "cursor_end": 4092805,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 2,
       "probe429": 0,
-      "pending": 265,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:14:55.5763230Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 397 name 6 games 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 336, pending 265 · target_mode=live target_max_id=5995804 · cursor 4082295->4082295 · 376s · DB 16 batch(es) / 9.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=5/10]",
-      "retry_count": 0
+      "pending": 2,
+      "abort_reason": null,
+      "summary": "2026-12-07T15:20:52.8316846Z 🧬 bloxd enrich: ok 263, changed 263 (colour 263 cosmetics 261 name 3 games 4), refreshed 263, snapshots 263, gone 0, err 2, skipped 735, pending 2 · target_mode=live target_max_id=5995804 · cursor 4082295->4092805 · 246s · DB 11 batch(es) / 19.4s [mode=cursor shard=5/10]",
+      "retry_count": 1
     },
     "6": {
       "cursor_start": 4078396,
-      "cursor_end": 4078396,
+      "cursor_end": 4085336,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 11,
       "probe429": 0,
-      "pending": 563,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:14:50.3939453Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 398 games 3 name 2), refreshed 400, snapshots 400, gone 0, err 0, skipped 38, pending 563 · target_mode=live target_max_id=5995804 · cursor 4078396->4078396 · 375s · DB 16 batch(es) / 8.7s · ABORTED (fetch cap 400 reached) [mode=cursor shard=6/10]",
-      "retry_count": 0
+      "pending": 317,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:25.1949320Z 🧬 bloxd enrich: ok 246, changed 246 (colour 246 cosmetics 246 name 4), refreshed 246, snapshots 246, gone 0, err 11, skipped 437, pending 317 · target_mode=live target_max_id=5995804 · cursor 4078396->4085336 · 578s · DB 10 batch(es) / 11.5s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=6/10]",
+      "retry_count": 1
     },
     "7": {
-      "cursor_start": 4085247,
-      "cursor_end": 4089767,
+      "cursor_start": 4089767,
+      "cursor_end": 4092267,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 15,
       "probe429": 0,
-      "pending": 599,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:15:00.6875083Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 games 2 name 2), refreshed 400, snapshots 400, gone 1, err 0, skipped 0, pending 599 · target_mode=live target_max_id=5995804 · cursor 4085247->4089767 · 363s · DB 16 batch(es) / 26.0s · ABORTED (fetch cap 400 reached) [mode=cursor shard=7/10]",
-      "retry_count": 0
+      "pending": 751,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:24.8440587Z 🧬 bloxd enrich: ok 248, changed 248 (colour 248 cosmetics 248 name 3 games 2), refreshed 248, snapshots 248, gone 1, err 15, skipped 0, pending 751 · target_mode=live target_max_id=5995804 · cursor 4089767->4092267 · 573s · DB 10 batch(es) / 8.3s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=7/10]",
+      "retry_count": 1
     },
     "8": {
-      "cursor_start": 4080418,
-      "cursor_end": 4084418,
+      "cursor_start": 4084418,
+      "cursor_end": 4086798,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 12,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:15:02.0448269Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 400 name 2 games 1), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4080418->4084418 · 380s · DB 16 batch(es) / 11.6s · ABORTED (fetch cap 400 reached) [mode=cursor shard=8/10]",
-      "retry_count": 0
+      "pending": 762,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:25.6245867Z 🧬 bloxd enrich: ok 238, changed 238 (colour 238 cosmetics 237 name 4 games 1), refreshed 238, snapshots 238, gone 0, err 12, skipped 0, pending 762 · target_mode=live target_max_id=5995804 · cursor 4084418->4086798 · 582s · DB 10 batch(es) / 13.0s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=8/10]",
+      "retry_count": 1
     },
     "9": {
-      "cursor_start": 4072869,
-      "cursor_end": 4076989,
+      "cursor_start": 4076989,
+      "cursor_end": 4079429,
       "target_max_id": 5995804,
       "target_mode": "live",
-      "err": 0,
+      "err": 14,
       "probe429": 0,
-      "pending": 600,
-      "abort_reason": "fetch cap 400 reached",
-      "summary": "2026-12-07T15:14:52.9589249Z 🧬 bloxd enrich: ok 400, changed 400 (colour 400 cosmetics 399 name 2 games 1), refreshed 400, snapshots 400, gone 0, err 0, skipped 0, pending 600 · target_mode=live target_max_id=5995804 · cursor 4072869->4076989 · 360s · DB 16 batch(es) / 29.2s · ABORTED (fetch cap 400 reached) [mode=cursor shard=9/10]",
-      "retry_count": 0
+      "pending": 757,
+      "abort_reason": "re-mint unavailable after retries (BloxdThrottled); batch will be retried next run",
+      "summary": "2026-12-07T15:26:40.3244544Z 🧬 bloxd enrich: ok 243, changed 243 (colour 243 cosmetics 242 name 2), refreshed 243, snapshots 243, gone 0, err 14, skipped 0, pending 757 · target_mode=live target_max_id=5995804 · cursor 4076989->4079429 · 588s · DB 10 batch(es) / 21.2s · ABORTED (re-mint unavailable after retries (BloxdThrottled); batch will be retried next run) [mode=cursor shard=9/10]",
+      "retry_count": 1
     }
   },
   "last_pause_reason": null,
@@ -134,52 +134,72 @@
     "0": {
       "start_cursor": 3217700,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4097400,
+      "retry_count": 1
     },
     "1": {
       "start_cursor": 3219701,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4091831,
+      "retry_count": 1
     },
     "2": {
       "start_cursor": 3200772,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4082612,
+      "retry_count": 1
     },
     "3": {
       "start_cursor": 3222543,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4106493,
+      "retry_count": 1
     },
     "4": {
       "start_cursor": 3209594,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4087474,
+      "retry_count": 1
     },
     "5": {
       "start_cursor": 3220295,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4092805,
+      "retry_count": 1
     },
     "6": {
       "start_cursor": 3209376,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4085336,
+      "retry_count": 1
     },
     "7": {
       "start_cursor": 3212097,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4092267,
+      "retry_count": 1
     },
     "8": {
       "start_cursor": 3214648,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4086798,
+      "retry_count": 1
     },
     "9": {
       "start_cursor": 3194719,
       "wrapped": false,
-      "completed": false
+      "completed": false,
+      "retry_cursor": 4079429,
+      "retry_count": 1
     }
   },
   "last_automatic_resume_reason": "fetch-cap-parser-compatibility",
