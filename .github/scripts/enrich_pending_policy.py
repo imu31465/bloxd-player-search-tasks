@@ -76,7 +76,7 @@ def is_replayable_periodic_remint_pause(progress: Any) -> bool:
     if not isinstance(progress, dict) or progress.get("status") != "paused":
         return False
     match = re.fullmatch(
-        r"worker-([0-9])-aborted-periodic re-mint unavailable \\(BloxdThrottled\\)(?:;.*)?"
+        r"worker-([0-9])-aborted-periodic re-mint unavailable \(BloxdThrottled\)(?:;.*)?",
         str(progress.get("last_pause_reason") or ""),
     )
     if match is None:
