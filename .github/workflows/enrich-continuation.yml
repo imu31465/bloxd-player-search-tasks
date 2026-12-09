@@ -110,7 +110,10 @@ jobs:
           # Replay only a successful run whose prior controller paused before
           # parsing any worker summaries because it expected the old /5 suffix.
           sys.path.insert(0, str(Path(".github/scripts").resolve()))
-          from enrich_pending_policy import is_replayable_pending_cooldown_pause
+          from enrich_pending_policy import (
+              is_replayable_pending_cooldown_pause,
+              is_replayable_periodic_remint_pause,
+          )
 
           replay_reason = str(progress.get("last_pause_reason") or "")
           replay_parse_pause = bool(
@@ -120,7 +123,8 @@ jobs:
               and last_run_id > 0
           )
           replay_cooldown_pause = is_replayable_pending_cooldown_pause(progress)
-          if replay_parse_pause or replay_cooldown_pause:
+          replay_remint_pause = is_replayable_periodic_remint_pause(progress)
+          if replay_parse_pause or replay_cooldown_pause or replay_remint_pause:
               replay_run = next(
                   (run for run in runs
                    if int(run.get("id", 0)) == last_run_id
@@ -384,7 +388,10 @@ jobs:
           progress = json.loads(progress_path.read_text(encoding="utf-8"))
           sys.path.insert(0, str(Path(".github/scripts").resolve()))
           from enrich_target import bind_target_to_progress, load_target_config
-          from enrich_pending_policy import is_deferred_journal_cooldown
+          from enrich_pending_policy import (
+              is_deferred_journal_cooldown,
+              is_retryable_periodic_remint_abort,
+          )
           target_config = load_target_config("ENRICH_TARGET.json")
           bind_target_to_progress(
               progress, target_config,
@@ -557,8 +564,28 @@ jobs:
                   and abort_reason.startswith("re-mint unavailable after retries")
                   and int(cycle.get("retry_count", 0)) <= 3
               )
+              retryable_periodic_remint_abort = is_retryable_periodic_remint_abort(
+                  pending_count=pending_count,
+                  err_count=err_count,
+                  probe429_count=probe429_count,
+                  abort_reason=abort_reason,
+              )
+              if retryable_periodic_remint_abort:
+                  if int(cycle.get("remint_retry_cursor", -1)) == end:
+                      remint_retry_count = int(cycle.get("remint_retry_count", 0)) + 1
+                  else:
+                      remint_retry_count = 1
+                  cycle["remint_retry_cursor"] = end
+                  cycle["remint_retry_count"] = remint_retry_count
+                  if remint_retry_count > 3:
+                      pause_reason = f"worker-{shard}-same-periodic-remint-cursor-failed-{remint_retry_count}-runs"
+                      break
+              else:
+                  cycle.pop("remint_retry_cursor", None)
+                  cycle.pop("remint_retry_count", None)
               if (abort_reason and not is_fetch_cap_abort
-                      and not probe_storm_abort and not retryable_remint_abort):
+                      and not probe_storm_abort and not retryable_remint_abort
+                      and not retryable_periodic_remint_abort):
                   pause_reason = f"worker-{shard}-aborted-{abort_reason}"
                   break
               if pending_count and not is_fetch_cap_abort:
@@ -580,7 +607,8 @@ jobs:
                   if cooldown_deferred:
                       worker_state[str(shard)]["retry_deferred"] = True
                       worker_state[str(shard)]["retry_deferred_reason"] = "recent-error-journal-cooldown"
-                  elif not (retryable_fetch_error or retryable_probe429):
+                  elif not (retryable_fetch_error or retryable_probe429
+                            or retryable_periodic_remint_abort):
                       pause_reason = f"worker-{shard}-has-pending-without-safe-retry"
                       break
 
