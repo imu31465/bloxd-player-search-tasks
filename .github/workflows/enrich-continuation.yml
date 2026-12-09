@@ -45,6 +45,9 @@ jobs:
       - name: Test disabled Enrich cutover gate handling
         run: python3 .github/scripts/enrich_gate.py --self-test
 
+      - name: Test enrichment pending and re-mint retry policy
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: Download exact gate and worker logs by job ID
         id: plan
         env:
