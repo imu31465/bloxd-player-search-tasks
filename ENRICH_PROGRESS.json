@@ -4,8 +4,8 @@
   "starting_run_id": 45324488471,
   "total_runs_observed": 1222,
   "completed_shards": [],
-  "last_run_id": 48336191025,
-  "last_seen_at": "2026-12-09T15:34:34.254615+00:00",
+  "last_run_id": 48338085505,
+  "last_seen_at": "2026-12-09T15:42:45.584030+00:00",
   "latest_workers": {
     "0": {
       "cursor_start": 4702120,
@@ -206,5 +206,12 @@
     "cursors_reset": false,
     "worker_count": 10,
     "verified_database_limit_bytes": 943718400
+  },
+  "consecutive_workflow_failures": 1,
+  "last_failed_run": {
+    "run_id": 48338085505,
+    "event": "workflow_dispatch",
+    "conclusion": "failure",
+    "consecutive_failures": 1
   }
 }
