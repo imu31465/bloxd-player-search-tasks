@@ -3069,3 +3069,18 @@ Controller-owned `ENRICH_PROGRESS.json` records `status=paused`, `last_run_id=48
 To prevent further futile writes, `CUTOVER.json` was set to `enabled: false` in commit `5cfe4abfb5e04fe028c9ed7322777831f4fe0d55`. The push-triggered Census [run 48525018076](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48525018076) and Sweep [run 48525017953](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48525017953) passed their gates and skipped all writer jobs. The controller remains serialized and no production writer is dispatched while the gate is disabled.
 
 Resume only after a separately reviewed, no-paid capacity remediation proves safe logical-size headroom on every shard, exact current-source public validation passes, and a fresh Actions listing confirms no active/queued writer or controller. Then let the controller own the next Enrich dispatch. Do not mark `ENRICH_PROGRESS.json` completed: all ten cursors still need to pass the latest finalized Census maximum, wrap below 242,336, revisit that boundary, and satisfy the complete final acceptance checks. The 20-worker prototype remains unauthorized.
+
+
+### Exact current-runner validation — 2026-12-10
+
+Public GitHub-hosted validation [run 48525122298](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48525122298), triggered by task workflow revision `5cfe4abfb5e04fe028c9ed7322777831f4fe0d55`, completed successfully. The merged runner job resolved the exact private `runner` source SHA `78340e56fda022d3006adf509d3c1b19764d048b` and passed:
+
+- source compile checks;
+- all **98 unit and SQLite integration tests**;
+- the four-disposable-PostgreSQL-16-shard writer integration;
+- explicit assertions for journal-only full-profile eligibility, versioned 5-to-10 cursor migration, Enrich/Sweep per-player reports, webhook HTTP-status/message-ID confirmation, and cursor-refinement tests;
+- live Bloxd SP-token derivation and mint validation;
+- Altare reader/migration checks, workflow YAML/controller checks, and scheduled-runner secret-structure checks without production database connections;
+- production gateway health across all four shards and login page HTTP 200.
+
+The merged-main source job also passed on SHA `a0ba3f0b3c48e183a3120e53a217d9db308441c2` with 37 tests. This validates the current private runner code, but it does not create storage capacity or authorize a production retry. The full refresh remains paused at the free-tier Neon size ceiling.
