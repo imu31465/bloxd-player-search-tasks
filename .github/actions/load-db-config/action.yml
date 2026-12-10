@@ -1,0 +1,77 @@
+name: Load protected Player Search database configuration
+description: Retrieve runtime or one-time migration DB config using GitHub Actions OIDC.
+inputs:
+  mode:
+    description: Config scope to retrieve.
+    required: true
+    type: string
+runs:
+  using: composite
+  steps:
+    - name: Authenticate with GitHub OIDC and load configuration
+      shell: bash
+      env:
+        CONFIG_MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+
+        if [[ "${CONFIG_MODE}" != "runtime" && "${CONFIG_MODE}" != "migration" ]]; then
+          echo "::error::Unsupported database config mode."
+          exit 2
+        fi
+        : "${ACTIONS_ID_TOKEN_REQUEST_URL:?GitHub OIDC URL is unavailable}"
+        : "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?GitHub OIDC request token is unavailable}"
+
+        token_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=bloxd-player-search-db-config"
+        id_token="$(curl --fail --silent --show-error --retry 2 \
+          -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+          "${token_url}" | jq -er '.value')"
+
+        case "${CONFIG_MODE}" in
+          runtime)
+            endpoint="https://bloxd-player-search-config-bridge.vercel.app/api/config?mode=runtime"
+            ;;
+          migration)
+            endpoint="https://bloxd-player-search-config-bridge.vercel.app/api/config?mode=migration"
+            ;;
+        esac
+
+        response="$(curl --fail --silent --show-error --retry 2 \
+          -H "Authorization: Bearer ${id_token}" \
+          -H "Accept: application/json" \
+          "${endpoint}")"
+        unset id_token
+
+        if [[ "${CONFIG_MODE}" == "runtime" ]]; then
+          jq -e '
+            (.databaseUrl | type == "string" and length > 0) and
+            (.shardDatabaseUrls | type == "object" and length == 8) and
+            (.shardProjectIds | type == "object" and length == 8) and
+            (.shardBucketMap | type == "array" and length == 64)
+          ' <<< "${response}" >/dev/null
+
+          database_url="$(jq -er '.databaseUrl' <<< "${response}")"
+          shard_urls="$(jq -c '.shardDatabaseUrls' <<< "${response}")"
+          project_ids="$(jq -c '.shardProjectIds' <<< "${response}")"
+          bucket_map="$(jq -c '.shardBucketMap' <<< "${response}")"
+
+          echo "::add-mask::${database_url}"
+          echo "::add-mask::${shard_urls}"
+          {
+            printf 'DATABASE_URL=%s\n' "${database_url}"
+            printf 'SHARD_DATABASE_URLS=%s\n' "${shard_urls}"
+            printf 'SHARD_PROJECT_IDS=%s\n' "${project_ids}"
+            printf 'SHARD_BUCKET_MAP=%s\n' "${bucket_map}"
+          } >> "${GITHUB_ENV}"
+          unset database_url shard_urls project_ids bucket_map response
+        else
+          jq -e '
+            (.sourceDatabaseUrls | type == "object" and length == 4) and
+            (.targetDatabaseUrls | type == "object" and length == 8) and
+            (.targetProjectIds | type == "object" and length == 8) and
+            (.targetBucketMap | type == "array" and length == 64) and
+            (.groups | type == "array" and length == 4)
+          ' <<< "${response}" >/dev/null
+          echo "::add-mask::${response}"
+          printf 'PS_SHARD_MIGRATION_CONFIG_JSON=%s\n' "${response}" >> "${GITHUB_ENV}"
+          unset response
