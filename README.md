@@ -3022,3 +3022,50 @@ The final private source code head before documentation-only commits, `03967c3a4
 - The integration test against four disposable PostgreSQL 16 shards passed, including off-control-shard journal writes and the absence of the new journal table on shard-01.
 
 The source-side `README_SYSTEMS.md` now documents the separated control Meta and distributed player-attempt journal layout. No production DB writes were part of candidate validation.
+
+
+## Free-tier logical-size ceiling block — 2026-12-10
+
+The rolling full-profile refresh is **paused, not complete**. The production Neon projects are on the free tier with a 1 GiB branch logical-size limit. Read-only project metadata on 2026-12-10 showed the four production branches at:
+
+| Shard | Logical size | Free-tier limit |
+|---|---:|---:|
+| shard-01 | 962,011,136 B | 1,073,741,824 B |
+| shard-02 | 1,073,750,016 B | 1,073,741,824 B |
+| shard-03 | 1,073,233,920 B | 1,073,741,824 B |
+| shard-04 | 1,073,168,384 B | 1,073,741,824 B |
+
+Shard-02 is already 8,192 B above the reported limit; shards 03 and 04 have less than 0.6 MiB of headroom. This matches the repeated PostgreSQL `DiskFull` / `project size limit (1024 MB) has been exceeded` errors. No billing, paid usage, row deletion, snapshot deletion, or manual cursor/progress edit was used.
+
+### Runs and source revision
+
+- Last fully green bounded Enrich: [run 48449850988](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48449850988). All ten modulo-10 workers pinned source runner SHA `78340e56fda022d3006adf509d3c1b19764d048b`, each refreshed 400 profiles and wrote 400 snapshots (4,000 total); all ten fresh SP token preflights succeeded and all ten Discord reports returned HTTP 200. This was a bounded batch, not full-refresh acceptance.
+- [Run 48450901895](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48450901895) partially completed: workers 0, 2, 4, and 6 each refreshed 400 profiles/snapshots and delivered HTTP 200 reports; the other six workers failed on storage capacity.
+- [Runs 48451952175](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48451952175), [48452384078](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48452384078), and [48452717091](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48452717091) then failed all ten workers with the same Neon DiskFull error. In #484527, all ten live browser SP-token validations passed before persistence failed. No HTTP 420/429 or WAF rejection was found.
+- Latest finalized Census: [run 48448446378](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48448446378), 5,802,706 players, max ID 6,262,206, next overlapping cursor 6,260,206; finalizer and Discord delivery succeeded.
+- Newer [Census run 48493009700](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48493009700) failed three of four scan-shard persistence jobs with the same DiskFull error. Finalization and controller dispatch were skipped; do not treat its partial scan as a finalized Census watermark.
+- Current private `runner` HEAD is `78340e56fda022d3006adf509d3c1b19764d048b`. Compared with the earlier `c2139f5c5ce28690c8376a1383f936ad4db21d3f`, the 21-commit delta includes runtime changes in `app.py`, `sharding.py`, `tools/enrich_profiles.py`, token handling, and tests; it is not docs-only. The last green Enrich used this exact SHA. A separate exact-head public validation was triggered by the writer-gate change and must be checked before resuming.
+
+### Read-only reconciliation after confirming no active or queued writers/controllers
+
+The Actions run list was checked before accessing production Neon. The controller chain was idle; the latest controller [run 48493271384](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48493271384) had completed. Read-only four-shard SQL returned:
+
+| Shard | Players | Snapshots | Empty cosmetics | Nonempty cosmetics | Max player ID | Orphan snapshots |
+|---|---:|---:|---:|---:|---:|---:|
+| shard-01 | 1,451,332 | 1,161,840 | 0 | 1,451,332 | 6,265,167 | 0 |
+| shard-02 | 1,450,596 | 1,161,584 | 0 | 1,450,596 | 6,262,175 | 0 |
+| shard-03 | 1,450,501 | 1,161,566 | 0 | 1,450,501 | 6,263,727 | 0 |
+| shard-04 | 1,451,030 | 1,161,610 | 0 | 1,451,030 | 6,263,740 | 0 |
+| **Total** | **5,803,459** | **4,646,600** | **0** | **5,803,459** | **6,265,167** | **0** |
+
+The persisted `census_enrich_cursor_v2_0..9` values on the control shard were read as follows: worker 0 **4,985,580**; 1 **4,971,051**; 2 **4,970,692**; 3 **4,987,953**; 4 **4,976,124**; 5 **4,973,015**; 6 **4,972,746**; 7 **4,973,127**; 8 **4,963,318**; 9 **4,957,239**. Workers 0, 2, 4, and 6 advanced in the four successful partitions of #484509; the other six remain at their #484498 ends. Legacy five-way cursor keys remain present and untouched. No orphan snapshots were found.
+
+Read-only bloat estimates were only about 3.9–9 MiB per main table, far below the headroom required; this does not justify an autonomous vacuum/rewrite. Do not attempt a writer retry, schema/index change, compression migration, repartition, or deletion as an improvised fix.
+
+### Safety pause and continuation criteria
+
+Controller-owned `ENRICH_PROGRESS.json` records `status=paused`, `last_run_id=48452717091`, `total_runs_observed=1278`, and `last_pause_reason=consecutive-enrich-workflow-failures`. All ten cycles remain `wrapped=false` / `completed=false`. The controller recorded the failed run once; failed-run handling intentionally leaves the database cursors authoritative. Do not edit this file or any cursor manually.
+
+To prevent further futile writes, `CUTOVER.json` was set to `enabled: false` in commit `5cfe4abfb5e04fe028c9ed7322777831f4fe0d55`. The push-triggered Census [run 48525018076](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48525018076) and Sweep [run 48525017953](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48525017953) passed their gates and skipped all writer jobs. The controller remains serialized and no production writer is dispatched while the gate is disabled.
+
+Resume only after a separately reviewed, no-paid capacity remediation proves safe logical-size headroom on every shard, exact current-source public validation passes, and a fresh Actions listing confirms no active/queued writer or controller. Then let the controller own the next Enrich dispatch. Do not mark `ENRICH_PROGRESS.json` completed: all ten cursors still need to pass the latest finalized Census maximum, wrap below 242,336, revisit that boundary, and satisfy the complete final acceptance checks. The 20-worker prototype remains unauthorized.
