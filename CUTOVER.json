@@ -7,6 +7,6 @@
   "last_paused_at": "2026-12-06T03:25:00Z",
   "resumed_at": "2026-12-06T12:27:19.285735+00:00",
   "last_resume_reason": "verified-fetch-journal-migration-and-meta-compaction",
-  "paused_at": "2026-12-10T10:30:00Z",
+  "paused_at": "2026-12-10T10:26:32Z",
   "pause_reason": "free-tier-1GiB-shard-capacity-blocks-enrich-and-census-writes; resume only after a reviewed no-paid capacity remediation"
 }
