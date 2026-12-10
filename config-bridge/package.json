@@ -1,0 +1,8 @@
+{
+  "name": "bloxd-player-search-config-bridge",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  }
+}
