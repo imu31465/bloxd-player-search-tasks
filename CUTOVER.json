@@ -1,10 +1,12 @@
 {
-  "enabled": true,
+  "enabled": false,
   "activated_at": "2026-11-23T12:59:21.461Z",
   "altare_production_commit": "f9dc395e22c268f739297ff8c591f705c6a0a504",
   "validation_run_id": 45179000969,
   "note": "Production Census and Enrich writers re-enabled after verified fetch-attempt journal migration and shard-01 Meta compaction. All ten persisted v2 cursors and the retained retry cursor are preserved; the full-profile rolling refresh is not yet complete.",
   "last_paused_at": "2026-12-06T03:25:00Z",
   "resumed_at": "2026-12-06T12:27:19.285735+00:00",
-  "last_resume_reason": "verified-fetch-journal-migration-and-meta-compaction"
+  "last_resume_reason": "verified-fetch-journal-migration-and-meta-compaction",
+  "paused_at": "2026-12-10T10:30:00Z",
+  "pause_reason": "free-tier-1GiB-shard-capacity-blocks-enrich-and-census-writes; resume only after a reviewed no-paid capacity remediation"
 }
