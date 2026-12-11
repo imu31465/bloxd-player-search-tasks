@@ -82,6 +82,9 @@ def main() -> int:
     progress = json.loads(progress_path.read_text(encoding="utf-8"))
     if cutover.get("enabled") is not False:
         raise SystemExit("Refusing activation: CUTOVER.json must still be disabled.")
+    pause_reason = str(cutover.get("pause_reason") or "")
+    if not pause_reason.startswith("free-tier-1GiB-shard-capacity-blocks-enrich-and-census-writes"):
+        raise SystemExit("Refusing activation: CUTOVER pause reason is not the reviewed free-tier capacity blocker.")
     if progress.get("status") != "paused":
         raise SystemExit("Refusing activation: ENRICH_PROGRESS.json must still be paused.")
     if progress.get("last_pause_reason") != "consecutive-enrich-workflow-failures":
@@ -161,6 +164,7 @@ def main() -> int:
     cutover.pop("paused_at", None)
     cutover["resumed_at"] = now
     cutover["last_resume_reason"] = "verified-free-neon-eight-shard-rebalance"
+    cutover.pop("pause_reason", None)
     cutover["note"] = (
         "Production Census and Enrich writers re-enabled after an additive, exact "
         "value-verified Free Neon eight-shard rebalance. The 64 virtual buckets are "
