@@ -13,6 +13,19 @@ which is Pandra-only.
 This repository contains workflow definitions and operational records only.
 The private application source and player data are not copied here.
 
+## Free Neon eight-shard capacity recovery
+
+The old four-shard 1 GiB capacity ceiling is being addressed with a stable
+64-virtual-bucket, eight-project Free layout. The full migration procedure,
+rollback boundary, OIDC configuration, and acceptance requirements are in
+[docs/EIGHT_SHARD_REBALANCE.md](docs/EIGHT_SHARD_REBALANCE.md).
+
+The production cutover gate stays disabled during copy and verification. The
+original four source projects, player rows, snapshots, Meta cursors, and
+enrichment retry state are retained. No cursor is reset and the full-profile
+refresh remains incomplete until its normal wrap/reconciliation acceptance
+checks pass.
+
 ## 2026-12-09 full-profile refresh recovery checkpoint
 
 - Latest completed Enrich: **#1221 / [48094933066](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48094933066)**. All ten workers pinned source runner SHA `78340e56fda022d3006adf509d3c1b19764d048b`. Exact current source tip passed public validation **[48283542826](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48283542826)**: compileall, 98 unit tests, PostgreSQL 16 writer integration, Altare reader/migration tests, workflow YAML, live SP-token and production gateway/login checks all passed.
