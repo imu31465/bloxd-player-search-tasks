@@ -17,7 +17,7 @@ from typing import Any, Iterable, Iterator, Sequence
 
 import psycopg
 from psycopg import sql
-from psycopg.types.json import Jsonb
+from psycopg.types.json import Json
 
 BATCH_SIZE = 5000
 SAFE_TARGET_LIMIT = 900 * 1024 * 1024
@@ -149,7 +149,7 @@ def stream_rows(
 
 def adapt_insert_row(row: tuple) -> tuple:
     """Wrap Python JSON values explicitly for psycopg 3's PostgreSQL JSONB adapter."""
-    return tuple(Jsonb(value) if isinstance(value, (dict, list)) else value for value in row)
+    return tuple(Json(value) if isinstance(value, (dict, list)) else value for value in row)
 
 
 def execute_insert_batch(cursor, statement, rows: list[tuple]) -> None:
