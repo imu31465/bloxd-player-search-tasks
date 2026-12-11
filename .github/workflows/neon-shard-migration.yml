@@ -18,6 +18,7 @@ on:
           - audit
           - copy
           - verify
+          - resume
 
 concurrency:
   group: player-search-writers
@@ -25,7 +26,7 @@ concurrency:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -116,6 +117,7 @@ jobs:
         run: python -m pip install "psycopg[binary]>=3.2,<4.0"
 
       - name: Perform requested operation
+        id: requested
         env:
           WORKFLOW_OPERATION: ${{ inputs.operation }}
           PYTHONDONTWRITEBYTECODE: "1"
@@ -127,16 +129,81 @@ jobs:
             OPERATION="$WORKFLOW_OPERATION"
           fi
           case "$OPERATION" in
-            audit|copy|verify) ;;
+            audit|copy|verify|resume) ;;
             *) echo "::error::Invalid migration operation."; exit 2 ;;
           esac
-          python scripts/neon_rebalance.py "$OPERATION" | tee neon-rebalance-report.json
+          echo "operation=$OPERATION" >> "$GITHUB_OUTPUT"
+          if [[ "$OPERATION" == "resume" ]]; then
+            python scripts/neon_rebalance.py verify > exact-verification.json
+            echo "Eight-shard exact value verification succeeded."
+          else
+            python scripts/neon_rebalance.py "$OPERATION" | tee neon-rebalance-report.json
+          fi
+
+      - name: Recheck writer and controller lock before resuming production
+        if: steps.requested.outputs.operation == 'resume'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" > runs.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          payload = json.loads(Path("runs.json").read_text(encoding="utf-8"))
+          current = int(os.environ["RUN_ID"])
+          active = [
+              run for run in payload.get("workflow_runs", [])
+              if int(run.get("id", 0)) != current
+              and run.get("status") in {"queued", "in_progress", "waiting", "requested"}
+          ]
+          if active:
+              raise SystemExit("Refusing resume: another writer or controller is active/queued.")
+          print("No other writer or controller is active or queued.")
+          PY
+
+      - name: Resume full-profile writers without resetting any cursor
+        if: steps.requested.outputs.operation == 'resume'
+        run: |
+          set -euo pipefail
+          python scripts/resume_eight_shard_cutover.py exact-verification.json
+
+      - name: Commit and publish the verified writer resume
+        if: steps.requested.outputs.operation == 'resume'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CUTOVER.json ENRICH_PROGRESS.json README.md
+          git diff --cached --check
+          git diff --cached --quiet && { echo "::error::No verified resume changes were produced."; exit 1; }
+          git commit -m "Resume PS writers on verified Free Neon eight-shard layout"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            if git push origin HEAD:main; then
+              echo "Verified eight-shard resume committed. Census is now queued by CUTOVER.json."
+              exit 0
+            fi
+            echo "Resume push raced with main (attempt $attempt/5); retrying." >&2
+            sleep "$attempt"
+          done
+          echo "::error::Could not publish the verified writer resume."
+          exit 1
 
       - name: Upload non-sensitive migration report
-        if: always() && hashFiles('neon-rebalance-report.json') != ''
+        if: always() && (hashFiles('neon-rebalance-report.json') != '' || hashFiles('exact-verification.json') != '')
         uses: actions/upload-artifact@v4
         with:
           name: neon-rebalance-${{ github.run_id }}
-          path: neon-rebalance-report.json
+          path: |
+            neon-rebalance-report.json
+            exact-verification.json
           if-no-files-found: ignore
           retention-days: 14
