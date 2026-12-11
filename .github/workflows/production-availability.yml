@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   check-gateway:
-    name: Check public gateway and all four shards
+    name: Check public gateway and all eight shards
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -37,7 +37,7 @@ jobs:
           from pathlib import Path
 
           payload = json.loads(Path("health.json").read_text(encoding="utf-8"))
-          if payload.get("status") != "ok" or payload.get("shards") != 4:
+          if payload.get("status") != "ok" or payload.get("shards") != 8:
               raise SystemExit(f"Production health check failed: {payload!r}")
           print("Production gateway: healthy; all four Neon shards answered.")
           PY
