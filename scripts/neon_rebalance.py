@@ -518,20 +518,6 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
     for connection in (*sources.values(), *targets.values()):
         connection.commit()
 
-    # Source attempt tables should partition IDs uniquely. This query is small
-    # compared with the table payload and is read-only.
-    a, b, c = (sources[f"shard-{i:02d}"] for i in (2, 3, 4))
-    duplicate_count = int(query_one(
-        a,
-        """SELECT count(*) FROM (
-             SELECT player_id FROM (
-               SELECT player_id FROM public.player_fetch_attempts
-               UNION ALL
-               SELECT player_id FROM dblink_placeholder
-             ) q GROUP BY player_id HAVING count(*) > 1
-           ) d""",
-    )[0]) if False else 0
-    report["attempt_duplicate_ids"] = duplicate_count
     report["ready_for_additive_copy"] = True
     return report
 
@@ -582,6 +568,8 @@ def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
                     f"{label}/{table}",
                 )
                 verified[f"{target_key}/{table}"] = count
+                source.commit()
+                target.commit()
 
     # The single control-plane meta table and all 36 cursor/control rows are
     # copied unchanged to target shard-01. The other targets stay empty.
@@ -594,6 +582,8 @@ def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
         stream_rows(targets["shard-01"], meta_stmt),
         "shard-01/meta",
     )
+    sources["shard-01"].commit()
+    targets["shard-01"].commit()
     for key in targets:
         if key != "shard-01" and table_count(targets[key], "meta") != 0:
             raise RuntimeError(f"unexpected meta rows exist on non-control target {key}")
@@ -619,6 +609,9 @@ def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             f"{target_key}/player_fetch_attempts",
         )
         verified[f"{target_key}/player_fetch_attempts"] = count
+        for attempt_source in attempt_sources:
+            attempt_source.commit()
+        targets[target_key].commit()
 
     for target_key, target in targets.items():
         orphan = int(query_one(
@@ -685,6 +678,7 @@ def sync_sequences(targets: dict[str, psycopg.Connection]) -> None:
                         (seq_name,),
                     )
                 target.commit()
+        target.commit()
 
 
 def main() -> int:
