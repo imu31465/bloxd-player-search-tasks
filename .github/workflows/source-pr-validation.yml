@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: private-source-pr-validation
@@ -485,12 +486,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+      - name: Load protected eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Validate secret presence and JSON structure without printing values
         shell: bash
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          SHARD_01_DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -499,10 +503,10 @@ jobs:
           from urllib.parse import urlparse
 
           webhook = os.environ.get("DISCORD_WEBHOOK_URL", "")
-          shard01 = os.environ.get("SHARD_01_DATABASE_URL", "")
+          shard01 = os.environ.get("DATABASE_URL", "")
           raw = os.environ.get("SHARD_DATABASE_URLS", "")
           if not webhook or not shard01 or not raw:
-              raise SystemExit("One or more scheduled-runner secrets are missing.")
+              raise SystemExit("One or more protected scheduled-runner configuration values are missing.")
 
           parsed_webhook = urlparse(webhook)
           if parsed_webhook.scheme != "https" or parsed_webhook.hostname not in {"discord.com", "discordapp.com"} or not parsed_webhook.path.startswith("/api/webhooks/"):
@@ -512,11 +516,18 @@ jobs:
               urls = json.loads(raw)
           except json.JSONDecodeError as exc:
               raise SystemExit("SHARD_DATABASE_URLS is not valid JSON.") from exc
-          expected = {"shard-01", "shard-02", "shard-03", "shard-04"}
+          expected = {f"shard-{index:02d}" for index in range(1, 9)}
           if not isinstance(urls, dict) or set(urls) != expected:
-              raise SystemExit("SHARD_DATABASE_URLS must contain exactly shard-01 through shard-04.")
+              raise SystemExit("SHARD_DATABASE_URLS must contain exactly shard-01 through shard-08.")
           if urls["shard-01"] != shard01:
-              raise SystemExit("SHARD_01_DATABASE_URL does not exactly match shard-01 in SHARD_DATABASE_URLS.")
+              raise SystemExit("DATABASE_URL does not exactly match shard-01 in SHARD_DATABASE_URLS.")
+          project_ids = json.loads(os.environ.get("SHARD_PROJECT_IDS", "{}"))
+          bucket_map = json.loads(os.environ.get("SHARD_BUCKET_MAP", "[]"))
+          if set(project_ids) != expected or len(set(project_ids.values())) != 8:
+              raise SystemExit("SHARD_PROJECT_IDS must map eight unique Neon projects.")
+          bucket_counts = {key: bucket_map.count(key) for key in expected}
+          if len(bucket_map) != 64 or any(count != 8 for count in bucket_counts.values()):
+              raise SystemExit("SHARD_BUCKET_MAP must assign exactly eight virtual buckets to each of eight shards.")
 
           hosts = set()
           for key, value in urls.items():
@@ -537,7 +548,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check public gateway health across four shards
+      - name: Check public gateway health across eight shards
         shell: bash
         run: |
           set -euo pipefail
@@ -551,9 +562,9 @@ jobs:
           from pathlib import Path
 
           payload = json.loads(Path("health.json").read_text(encoding="utf-8"))
-          if payload.get("status") != "ok" or payload.get("shards") != 4:
+          if payload.get("status") != "ok" or payload.get("shards") != 8:
               raise SystemExit(f"Unexpected production health response: {payload!r}")
-          print("Production gateway health: ok; all four shards reported.")
+          print("Production gateway health: ok; all eight shards reported.")
           PY
 
       - name: Check the public login page
