@@ -110,7 +110,6 @@ jobs:
               raise SystemExit("target schema initialization did not use all eight configured shards")
           print("Initialized eight target PostgreSQL schemas from the production writer models.")
           app.shard_router.dispose()
-          app.db.engine.dispose()
           PY
 
       - name: Install standalone migration driver
