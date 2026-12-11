@@ -523,6 +523,9 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
                 f"target {target_key}/player_fetch_attempts contains rows outside its verified source subset"
             )
         existing_verified.setdefault(target_key, {})["player_fetch_attempts"] = matched
+        for source_key in ("shard-02", "shard-03", "shard-04"):
+            sources[source_key].commit()
+        target.commit()
 
     report["existing_target_rows_verified"] = existing_verified
     for connection in (*sources.values(), *targets.values()):
