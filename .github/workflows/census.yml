@@ -25,6 +25,7 @@ concurrency:
 permissions:
   actions: write
   contents: read
+  id-token: write
 
 jobs:
   cutover-gate:
@@ -85,6 +86,11 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       source_sha: ${{ steps.plan.outputs.source_sha }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Load protected eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -127,10 +133,6 @@ jobs:
       - name: Snapshot moving frontier and create shard plan
         id: plan
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           CENSUS_WINDOW_INPUT: ${{ inputs.window }}
           PYTHONDONTWRITEBYTECODE: "1"
           SHARD_COUNT: "4"
@@ -159,6 +161,11 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Load protected eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -186,10 +193,6 @@ jobs:
 
       - name: Scan and store assigned ID range in Neon
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           PYTHONDONTWRITEBYTECODE: "1"
           SCAN_PLAN: ${{ needs.prepare.outputs.plan }}
           CENSUS_RUN_ID: ${{ github.run_id }}
@@ -208,6 +211,11 @@ jobs:
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - name: Load protected eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -235,10 +243,6 @@ jobs:
 
       - name: Validate DB receipts and advance frontier
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PYTHONDONTWRITEBYTECODE: "1"
           SCAN_PLAN: ${{ needs.prepare.outputs.plan }}
