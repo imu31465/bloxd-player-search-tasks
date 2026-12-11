@@ -1,0 +1,261 @@
+name: Validate Altare against eight disposable PostgreSQL shards
+
+on:
+  push:
+    branches:
+      - feature/eight-shard-runtime
+    paths:
+      - "ALTARE_EIGHT_SHARD_VALIDATION.json"
+      - ".github/workflows/altare-eight-shard-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-eight-shard-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-altare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      pg-source:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-01:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-02:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5435:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-03:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5436:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-04:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5437:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-05:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5438:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-06:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-07:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5440:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-08:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5441:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out task control repository
+        uses: actions/checkout@v4
+
+      - name: Check out the exact Altare PR branch
+        uses: actions/checkout@v4
+        with:
+          repository: imu31465/bloxd-player-search-altare
+          ref: feature/eight-shard-runtime
+          path: altare
+          ssh-key: ${{ secrets.ALTARE_VALIDATION_DEPLOY_KEY }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: altare/requirements.txt
+
+      - name: Install Altare dependencies
+        run: python -m pip install --disable-pip-version-check -r altare/requirements.txt
+
+      - name: Compile Altare application, migrations, and tests
+        working-directory: altare
+        run: python -m compileall -q app.py sharding.py scripts tests
+
+      - name: Run Altare unit, SQLite, and migration integration suites
+        working-directory: altare
+        env:
+          ALTARE_PG_INTEGRATION: "1"
+          ALTARE_TEST_SOURCE_DATABASE_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5433/postgres"
+          ALTARE_TEST_SHARD_01_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5434/postgres"
+          ALTARE_TEST_SHARD_02_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5435/postgres"
+          ALTARE_TEST_SHARD_03_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5436/postgres"
+          ALTARE_TEST_SHARD_04_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5437/postgres"
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -v 2>&1 | tee altare-tests.log
+          if grep -q "skipped 'requires the disposable PostgreSQL services" altare-tests.log; then
+            echo "::error::The PostgreSQL migration integration test was skipped."
+            exit 1
+          fi
+          grep -q "test_dry_run_copy_resume_manifests_read_only_and_sequences" altare-tests.log
+
+      - name: Test all eight PostgreSQL shards through the real Altare app
+        working-directory: altare
+        env:
+          APP_ENV: development
+          APP_PASSWORD: "ci-eight-shard-password-not-for-production"
+          SECRET_KEY: "ci-eight-shard-secret-key-not-for-production-000000"
+          DATABASE_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5434/postgres"
+          RATELIMIT_STORAGE_URI: memory://
+          SHARD_DATABASE_URLS: >-
+            {"shard-01":"postgresql+psycopg://postgres:postgres@127.0.0.1:5434/postgres","shard-02":"postgresql+psycopg://postgres:postgres@127.0.0.1:5435/postgres","shard-03":"postgresql+psycopg://postgres:postgres@127.0.0.1:5436/postgres","shard-04":"postgresql+psycopg://postgres:postgres@127.0.0.1:5437/postgres","shard-05":"postgresql+psycopg://postgres:postgres@127.0.0.1:5438/postgres","shard-06":"postgresql+psycopg://postgres:postgres@127.0.0.1:5439/postgres","shard-07":"postgresql+psycopg://postgres:postgres@127.0.0.1:5440/postgres","shard-08":"postgresql+psycopg://postgres:postgres@127.0.0.1:5441/postgres"}
+          SHARD_PROJECT_IDS: '{"shard-01":"ci-shard-01","shard-02":"ci-shard-02","shard-03":"ci-shard-03","shard-04":"ci-shard-04","shard-05":"ci-shard-05","shard-06":"ci-shard-06","shard-07":"ci-shard-07","shard-08":"ci-shard-08"}'
+          SHARD_BUCKET_MAP: >-
+            ["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-05","shard-05","shard-05","shard-05","shard-05","shard-05","shard-05","shard-05","shard-06","shard-06","shard-06","shard-06","shard-06","shard-06","shard-06","shard-06","shard-07","shard-07","shard-07","shard-07","shard-07","shard-07","shard-07","shard-07","shard-08","shard-08","shard-08","shard-08","shard-08","shard-08","shard-08","shard-08"]
+        run: |
+          python - <<'PY'
+          from unittest.mock import patch
+
+          from app import (
+              app, make_record, upsert_batch, record_player_snapshot,
+              get_total_players, shard_router,
+          )
+
+          expected_shards = tuple(f"shard-{index:02d}" for index in range(1, 9))
+          assert shard_router.enabled
+          assert shard_router.shard_keys == expected_shards
+          assert [shard_router.key_for_player(bucket) for bucket in range(64)] == [
+              key for key in expected_shards for _ in range(8)
+          ]
+
+          baseline = get_total_players()
+          base_id = 8_192_000
+          ids = [base_id + bucket for bucket in range(0, 64, 8)]
+          records = [
+              make_record({"id": pid, "name": f"shardprobe{pid}"})
+              for pid in ids
+          ]
+          assert all(records)
+          upsert_batch(records)
+          for record in records:
+              assert record_player_snapshot(record)
+          assert get_total_players() == baseline + len(records)
+
+          client = app.test_client()
+          with client.session_transaction() as session:
+              session["logged_in"] = True
+          for pid in ids:
+              response = client.get(f"/?q=shardprobe{pid}")
+              assert response.status_code == 200
+              assert f"shardprobe{pid}".encode() in response.data
+
+          old_record = make_record({"id": base_id + 16, "name": "formernameprobe"})
+          assert old_record is not None
+          upsert_batch([old_record])
+          assert record_player_snapshot(old_record)
+          renamed = make_record({"id": base_id + 16, "name": "currentnameprobe"})
+          assert renamed is not None
+          upsert_batch([renamed])
+          assert record_player_snapshot(renamed)
+
+          former_name = client.get("/?q=formernameprobe")
+          assert former_name.status_code == 200
+          assert b"currentnameprobe" in former_name.data
+
+          with patch(
+              "app.maybe_refresh_player_live",
+              side_effect=AssertionError("reader attempted an upstream write"),
+          ):
+              detail = client.get(f"/player/{base_id + 16}")
+          assert detail.status_code == 200
+          assert b"currentnameprobe" in detail.data
+          assert client.get("/list?sort=id_desc").status_code == 200
+          assert client.get("/changes").status_code == 200
+          assert client.get("/health").status_code == 200
+          print("eight PostgreSQL shards: write, snapshot history, fan-out search, list, changes, health, and read-only detail passed")
+          PY
