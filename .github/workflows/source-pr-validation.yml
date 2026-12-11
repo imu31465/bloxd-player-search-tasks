@@ -136,6 +136,40 @@ jobs:
           echo "Validated source ref: $SOURCE_REF"
           echo "Validated source SHA: $SOURCE_SHA"
 
+      - name: Validate eight-shard routing on isolated SQLite engines
+        working-directory: src
+        shell: bash
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          from sqlalchemy import create_engine
+          from sharding import BUCKET_COUNT, ShardRouter
+
+          keys = [f"shard-{index:02d}" for index in range(1, 9)]
+          urls = {key: "sqlite://" for key in keys}
+          bucket_map = [key for key in keys for _ in range(BUCKET_COUNT // len(keys))]
+          default_engine = create_engine(urls["shard-01"])
+          router = ShardRouter(
+              database_urls=urls,
+              bucket_map=bucket_map,
+              project_ids=None,
+              default_database_url=urls["shard-01"],
+              default_engine=default_engine,
+          )
+          try:
+              assert len(router.shard_keys) == 8
+              assert Counter(router.bucket_map) == {key: 8 for key in keys}
+              assert router.attempt_shard_keys == tuple(keys[1:])
+              assert [router.key_for_bucket(index) for index in range(64)] == bucket_map
+              for player_id in range(64 * 5):
+                  assert router.key_for_player(player_id) == bucket_map[player_id % 64]
+                  assert router.key_for_attempt(player_id) in keys[1:]
+              print("Eight-shard 64-bucket data and seven-shard journal routing passed.")
+          finally:
+              router.dispose()
+              default_engine.dispose()
+          PY
+
       - name: Require full-profile refresh and Discord reporting fixes on runner
         if: ${{ matrix.source_ref == 'runner' }}
         working-directory: src
