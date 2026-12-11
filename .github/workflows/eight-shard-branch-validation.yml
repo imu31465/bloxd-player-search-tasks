@@ -1,0 +1,66 @@
+name: Validate eight-shard writer workflow branch
+on:
+  push:
+    branches:
+      - feature/eight-shard-runtime
+    paths:
+      - ".github/workflows/*.yml"
+      - ".github/actions/load-db-config/action.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse workflow YAML
+        run: |
+          ruby - <<'RUBY'
+          require "yaml"
+          Dir.glob(".github/workflows/*.yml").sort.each do |path|
+            YAML.load_file(path, aliases: true)
+            puts "YAML syntax OK: #{path}"
+          end
+          YAML.load_file(".github/actions/load-db-config/action.yml", aliases: true)
+          puts "Composite action YAML syntax OK."
+          RUBY
+      - name: Verify eight-shard workflow wiring and preserve refresh partitioning
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          census = Path(".github/workflows/census.yml").read_text()
+          enrich = Path(".github/workflows/enrich.yml").read_text()
+          sweep = Path(".github/workflows/sweep.yml").read_text()
+          name_scan = Path(".github/workflows/name-scan.yml").read_text()
+          availability = Path(".github/workflows/production-availability.yml").read_text()
+          validation = Path(".github/workflows/source-pr-validation.yml").read_text()
+          action = Path(".github/actions/load-db-config/action.yml").read_text()
+
+          checks = {
+              "OIDC helper exists": "ACTIONS_ID_TOKEN_REQUEST_URL" in action and "mode:" in action,
+              "census uses protected runtime config": census.count("mode: runtime") == 3,
+              "census DB secrets removed": "secrets.SHARD_01_DATABASE_URL" not in census and "secrets.SHARD_DATABASE_URLS" not in census,
+              "census keeps four census scan partitions": 'SHARD_COUNT: "4"' in census,
+              "enrich uses protected runtime config": "mode: runtime" in enrich,
+              "enrich DB secrets removed": "secrets.SHARD_01_DATABASE_URL" not in enrich and "secrets.SHARD_DATABASE_URLS" not in enrich,
+              "enrich maps eight shards": "range(1, 9)" in enrich and "counts[key] != 8" in enrich,
+              "enrich keeps ten cursor workers": "shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]" in enrich and "max-parallel: 10" in enrich,
+              "sweep uses protected runtime config": "mode: runtime" in sweep,
+              "sweep DB secrets removed": "secrets.SHARD_01_DATABASE_URL" not in sweep and "secrets.SHARD_DATABASE_URLS" not in sweep,
+              "sweep keeps five recovery partitions": '--shard ${{ matrix.shard }}/5' in sweep,
+              "name scan shares writer lock": "group: player-search-writers" in name_scan,
+              "name scan uses protected runtime config": "mode: runtime" in name_scan,
+              "production availability expects eight": 'payload.get("shards") != 8' in availability,
+              "source validation checks eight runtime shards": "range(1, 9)" in validation and "payload.get(\"shards\") != 8" in validation,
+              "source validation uses OIDC runtime config": "mode: runtime" in validation,
+          }
+          for label, passed in checks.items():
+              print(f"{label}: {'OK' if passed else 'MISSING'}")
+          failed = [label for label, passed in checks.items() if not passed]
+          if failed:
+              raise SystemExit("Eight-shard workflow wiring validation failed: " + ", ".join(failed))
+          PY
