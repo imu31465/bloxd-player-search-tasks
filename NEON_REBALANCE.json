@@ -1,5 +1,5 @@
 {
   "operation": "audit",
   "note": "temporary operational trigger; connection credentials are retrieved via protected OIDC bridge only",
-  "retry": 1
+  "retry": 2
 }
