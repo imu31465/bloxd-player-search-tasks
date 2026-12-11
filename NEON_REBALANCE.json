@@ -1,5 +1,5 @@
 {
-  "operation": "audit",
-  "note": "Validate the three previously copied player/snapshot targets against their exact source buckets; all rows remain additive and source-preserved.",
-  "retry": 7
+  "operation": "copy",
+  "note": "Resume additive copy using short-lived per-source/per-target connections. The first three copied shard subsets were verified against source values; missing subsets and all journals/meta will be added.",
+  "retry": 8
 }
