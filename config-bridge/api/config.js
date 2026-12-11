@@ -13,7 +13,8 @@ const RUNTIME_WORKFLOWS = new Set([
   `${REPOSITORY}/.github/workflows/sweep.yml@refs/heads/main`,
   `${REPOSITORY}/.github/workflows/production-availability.yml@refs/heads/main`,
   `${REPOSITORY}/.github/workflows/source-pr-validation.yml@refs/heads/main`,
-  `${REPOSITORY}/.github/workflows/name-scan.yml@refs/heads/main`
+  `${REPOSITORY}/.github/workflows/name-scan.yml@refs/heads/main`,
+  `${REPOSITORY}/.github/workflows/meta-storage-maintenance.yml@refs/heads/main`
 ]);
 
 const MIGRATION_WORKFLOW =
