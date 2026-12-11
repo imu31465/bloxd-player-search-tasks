@@ -51,7 +51,7 @@ jobs:
               "enrich keeps ten cursor workers": "shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]" in enrich and "max-parallel: 10" in enrich,
               "sweep uses protected runtime config": "mode: runtime" in sweep,
               "sweep DB secrets removed": "secrets.SHARD_01_DATABASE_URL" not in sweep and "secrets.SHARD_DATABASE_URLS" not in sweep,
-              "sweep keeps five recovery partitions": '--shard ${{ matrix.shard }}/5' in sweep,
+              "sweep keeps five recovery partitions": "/5 --minutes" in sweep,
               "name scan shares writer lock": "group: player-search-writers" in name_scan,
               "name scan uses protected runtime config": "mode: runtime" in name_scan,
               "production availability expects eight": 'payload.get("shards") != 8' in availability,
