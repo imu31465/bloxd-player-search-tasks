@@ -1,5 +1,5 @@
 {
   "operation": "copy",
-  "note": "Start additive 4-to-8 copy after passed read-only audit; source data retained.",
-  "retry": 4
+  "note": "Retry additive 4-to-8 copy after JSONB adapter correction; initial failed attempt left all target table row counts at zero.",
+  "retry": 5
 }
