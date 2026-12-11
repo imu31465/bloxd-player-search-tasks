@@ -286,23 +286,54 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
         }
         report["target"][target_key] = row
 
+    source_bucket_totals = {
+        f"shard-{i:02d}": {
+            "players": 0,
+            "player_snapshots": 0,
+        }
+        for i in range(1, 5)
+    }
     for group in config["groups"]:
         source_key = group["source"]
         source = sources[source_key]
         for target_group in group["targets"]:
             target_key = target_group["key"]
             buckets = [int(value) for value in target_group["buckets"]]
-            # Validate bucket rows are held on their expected source shard.
             for table, col in (("players", "id"), ("player_snapshots", "player_id")):
-                wrong = int(query_one(
+                bucket_rows = int(query_one(
                     source,
                     sql.SQL("SELECT count(*) FROM {} WHERE mod({},64) = ANY(%s)").format(
                         sql.Identifier("public", table), sql.Identifier(col)
                     ).as_string(source),
                     (buckets,),
                 )[0])
-                if wrong < 0:
-                    raise RuntimeError("invalid bucket count")
+                source_bucket_totals[source_key][table] += bucket_rows
+                report.setdefault("bucket_rows", {}).setdefault(target_key, {})[table] = bucket_rows
+
+    for source_key, totals in source_bucket_totals.items():
+        source_row = report["source"][source_key]
+        if totals["players"] != source_row["players"]:
+            raise RuntimeError(f"source {source_key} contains players outside its declared 16-bucket range")
+        if totals["player_snapshots"] != source_row["player_snapshots"]:
+            raise RuntimeError(f"source {source_key} contains snapshots outside its declared 16-bucket range")
+
+    # The three source journals were independently routed by modulo-3.
+    # Prove that no player journal key exists in more than one source before
+    # changing to the seven-destination route.
+    attempt_cols = columns(sources["shard-02"], "player_fetch_attempts")
+    attempt_iters = []
+    for source_key in ("shard-02", "shard-03", "shard-04"):
+        stmt = sql.SQL("SELECT player_id FROM public.player_fetch_attempts ORDER BY player_id")
+        attempt_iters.append(stream_rows(sources[source_key], stmt))
+    merged = heapq.merge(*attempt_iters, key=lambda row: int(row[0]))
+    previous_id = None
+    duplicate_count = 0
+    for row in merged:
+        player_id = int(row[0])
+        if player_id == previous_id:
+            duplicate_count += 1
+        previous_id = player_id
+    report["attempt_duplicate_ids"] = duplicate_count
 
     if report["orphan_snapshots"] != 0:
         raise RuntimeError("source database contains orphan snapshots")
@@ -416,24 +447,7 @@ def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
         )
         verified[f"{target_key}/player_fetch_attempts"] = count
 
-    # Snapshot and player serial sequences must continue beyond copied IDs.
     for target_key, target in targets.items():
-        for table in ("players", "player_snapshots"):
-            seq_name = query_one(
-                target,
-                "SELECT pg_get_serial_sequence(%s, 'id')",
-                (f"public.{table}",),
-            )[0]
-            if seq_name:
-                with target.cursor() as cur:
-                    cur.execute(
-                        sql.SQL(
-                            "SELECT setval(%s::regclass, COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {}"
-                        ).format(sql.Identifier("public", table)),
-                        (seq_name,),
-                    )
-                target.commit()
-
         orphan = int(query_one(
             target,
             """SELECT count(*) FROM public.player_snapshots s
@@ -476,6 +490,26 @@ def copy(config: dict[str, Any], sources: dict[str, psycopg.Connection],
     return report
 
 
+def sync_sequences(targets: dict[str, psycopg.Connection]) -> None:
+    """Advance generated-ID sequences after the additive row copy."""
+    for target_key, target in targets.items():
+        for table in ("players", "player_snapshots"):
+            seq_name = query_one(
+                target,
+                "SELECT pg_get_serial_sequence(%s, 'id')",
+                (f"public.{table}",),
+            )[0]
+            if seq_name:
+                with target.cursor() as cur:
+                    cur.execute(
+                        sql.SQL(
+                            "SELECT setval(%s::regclass, COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {}"
+                        ).format(sql.Identifier("public", table)),
+                        (seq_name,),
+                    )
+                target.commit()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("audit", "copy", "verify"))
@@ -512,6 +546,7 @@ def main() -> int:
             print(json.dumps({"preflight": preflight}, indent=2), flush=True)
             copied = copy(config, source_connections, target_connections)
             print(json.dumps({"copy": copied}, indent=2), flush=True)
+            sync_sequences(target_connections)
             checked = verify(config, source_connections, target_connections)
             print(json.dumps({
                 "exact_verification": checked,
