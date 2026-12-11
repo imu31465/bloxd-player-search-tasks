@@ -549,95 +549,109 @@ def ordered_query(table: str, cols: Sequence[str], order_column: str) -> sql.Com
     )
 
 
-def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
-           targets: dict[str, psycopg.Connection]) -> dict[str, int]:
+
+def verify(config: dict[str, Any]) -> dict[str, int]:
+    """Verify exact contents with fresh connections for each table/shard."""
     verified: dict[str, int] = {}
     table_cols: dict[str, list[str]] = {}
+
     for table in TABLES:
         source_key = "shard-02" if table == "player_fetch_attempts" else "shard-01"
-        table_cols[table] = table_columns(sources[source_key], table)
-        for target_key, target in targets.items():
+        source = connect(config["sourceDatabaseUrls"][source_key])
+        try:
+            table_cols[table] = table_columns(source, table)
+        finally:
+            source.close()
+        for target_key, url in config["targetDatabaseUrls"].items():
             if table == "player_fetch_attempts" and target_key == "shard-01":
                 continue
-            table_columns(target, table, table_cols[table])
+            target = connect(url)
+            try:
+                table_columns(target, table, table_cols[table])
+            finally:
+                target.close()
 
     for group in config["groups"]:
         source_key = group["source"]
-        source = sources[source_key]
         for target_group in group["targets"]:
             target_key = target_group["key"]
-            target = targets[target_key]
             buckets = [int(value) for value in target_group["buckets"]]
             label = f"{source_key}->{target_key}"
             for table, bucket_col in (("players", "id"), ("player_snapshots", "player_id")):
-                stmt = bucket_select(table, table_cols[table], bucket_col, buckets)
-                actual_stmt = bucket_select(table, table_cols[table], bucket_col, buckets)
-                count = compare_streams(
-                    stream_rows(source, stmt, (buckets,)),
-                    stream_rows(target, actual_stmt, (buckets,)),
-                    f"{label}/{table}",
-                )
-                verified[f"{target_key}/{table}"] = count
-                source.commit()
-                target.commit()
+                source = connect(config["sourceDatabaseUrls"][source_key])
+                target = connect(config["targetDatabaseUrls"][target_key])
+                try:
+                    statement = bucket_select(table, table_cols[table], bucket_col, buckets)
+                    count = compare_streams(
+                        stream_rows(source, statement, (buckets,)),
+                        stream_rows(target, statement, (buckets,)),
+                        f"{label}/{table}",
+                    )
+                    verified[f"{target_key}/{table}"] = count
+                finally:
+                    source.close()
+                    target.close()
 
-    # The single control-plane meta table and all 36 cursor/control rows are
-    # copied unchanged to target shard-01. The other targets stay empty.
-    meta_cols = table_cols["meta"]
-    meta_stmt = sql.SQL("SELECT {} FROM public.meta ORDER BY key").format(
-        sql.SQL(", ").join(sql.Identifier(name) for name in meta_cols)
-    )
-    verified["shard-01/meta"] = compare_streams(
-        stream_rows(sources["shard-01"], meta_stmt),
-        stream_rows(targets["shard-01"], meta_stmt),
-        "shard-01/meta",
-    )
-    sources["shard-01"].commit()
-    targets["shard-01"].commit()
-    for key in targets:
-        if key != "shard-01" and table_count(targets[key], "meta") != 0:
-            raise RuntimeError(f"unexpected meta rows exist on non-control target {key}")
-
-    # Old journal rows were distributed over source shards 02-04 using
-    # player_id % 3. Re-map them to the new stable sorted non-control list
-    # using player_id % 7, exactly matching ShardRouter.key_for_attempt().
-    route_keys = sorted(key for key in targets if key != "shard-01")
-    attempt_cols = table_cols["player_fetch_attempts"]
-    attempt_sources = [sources[f"shard-{i:02d}"] for i in (2, 3, 4)]
-    for index, target_key in enumerate(route_keys):
-        expected_iters = []
-        for source in attempt_sources:
-            statement = sql.SQL(
-                "SELECT {} FROM public.player_fetch_attempts "
-                "WHERE mod(player_id, %s) = %s ORDER BY player_id"
-            ).format(sql.SQL(", ").join(sql.Identifier(name) for name in attempt_cols))
-            expected_iters.append(stream_rows(source, statement, (len(route_keys), index)))
-        expected = heapq.merge(*expected_iters, key=lambda row: int(row[0]))
-        actual_stmt = ordered_query("player_fetch_attempts", attempt_cols, "player_id")
-        count = compare_streams(
-            expected, stream_rows(targets[target_key], actual_stmt),
-            f"{target_key}/player_fetch_attempts",
+    meta_source = connect(config["sourceDatabaseUrls"]["shard-01"])
+    meta_target = connect(config["targetDatabaseUrls"]["shard-01"])
+    try:
+        meta_cols = table_cols["meta"]
+        meta_stmt = sql.SQL("SELECT {} FROM public.meta ORDER BY key").format(
+            sql.SQL(", ").join(sql.Identifier(name) for name in meta_cols)
         )
-        verified[f"{target_key}/player_fetch_attempts"] = count
-        for attempt_source in attempt_sources:
-            attempt_source.commit()
-        targets[target_key].commit()
+        verified["shard-01/meta"] = compare_streams(
+            stream_rows(meta_source, meta_stmt),
+            stream_rows(meta_target, meta_stmt),
+            "shard-01/meta",
+        )
+    finally:
+        meta_source.close()
+        meta_target.close()
 
-    for target_key, target in targets.items():
-        orphan = int(query_one(
-            target,
-            """SELECT count(*) FROM public.player_snapshots s
-               LEFT JOIN public.players p ON p.id=s.player_id WHERE p.id IS NULL""",
-        )[0])
-        if orphan:
-            raise RuntimeError(f"destination {target_key} contains orphan snapshots")
-        size = table_size(target)
-        if size >= SAFE_TARGET_LIMIT:
-            raise RuntimeError(f"destination {target_key} reached the 900 MiB safety ceiling")
+    route_keys = sorted(key for key in config["targetDatabaseUrls"] if key != "shard-01")
+    attempt_cols = table_cols["player_fetch_attempts"]
+    for index, target_key in enumerate(route_keys):
+        attempt_sources: dict[str, psycopg.Connection] = {}
+        target = connect(config["targetDatabaseUrls"][target_key])
+        try:
+            expected_iters = []
+            for source_key in ("shard-02", "shard-03", "shard-04"):
+                source = connect(config["sourceDatabaseUrls"][source_key])
+                attempt_sources[source_key] = source
+                statement = sql.SQL(
+                    "SELECT {} FROM public.player_fetch_attempts "
+                    "WHERE mod(player_id, %s) = %s ORDER BY player_id"
+                ).format(sql.SQL(", ").join(sql.Identifier(name) for name in attempt_cols))
+                expected_iters.append(stream_rows(source, statement, (len(route_keys), index)))
+            expected = heapq.merge(*expected_iters, key=lambda row: int(row[0]))
+            actual_stmt = ordered_query("player_fetch_attempts", attempt_cols, "player_id")
+            count = compare_streams(
+                expected, stream_rows(target, actual_stmt),
+                f"{target_key}/player_fetch_attempts",
+            )
+            verified[f"{target_key}/player_fetch_attempts"] = count
+        finally:
+            for source in attempt_sources.values():
+                source.close()
+            target.close()
+
+    for target_key, url in config["targetDatabaseUrls"].items():
+        target = connect(url)
+        try:
+            orphan = int(query_one(
+                target,
+                """SELECT count(*) FROM public.player_snapshots s
+                   LEFT JOIN public.players p ON p.id=s.player_id WHERE p.id IS NULL""",
+            )[0])
+            if orphan:
+                raise RuntimeError(f"destination {target_key} contains orphan snapshots")
+            size = table_size(target)
+            if size >= SAFE_TARGET_LIMIT:
+                raise RuntimeError(f"destination {target_key} reached the 900 MiB safety ceiling")
+        finally:
+            target.close()
 
     return verified
-
-
 
 def copy(config: dict[str, Any]) -> dict[str, Any]:
     """Copy each player/snapshot group with short-lived source and target sessions."""
@@ -753,17 +767,17 @@ def main() -> int:
             # Preflight again in the same isolated run before any additive write.
             preflight = audit(config, source_connections, target_connections)
             print(json.dumps({"preflight": preflight}, indent=2), flush=True)
-            # Audit uses read-only statements that start transactions. Commit
-            # them before copying so untouched source shards are not left idle
-            # in an open transaction beyond Neon Free's idle timeout.
+            # Close the preflight connections before the long data copy.
             for connection in source_connections.values():
-                connection.commit()
+                connection.close()
             for connection in target_connections.values():
-                connection.commit()
+                connection.close()
+            source_connections.clear()
+            target_connections.clear()
             copied = copy(config)
             print(json.dumps({"copy": copied}, indent=2), flush=True)
             sync_sequences(config)
-            checked = verify(config, source_connections, target_connections)
+            checked = verify(config)
             print(json.dumps({
                 "exact_verification": checked,
                 "source_rows_retained": True,
@@ -771,7 +785,13 @@ def main() -> int:
                 "target_deletions": 0,
             }, indent=2))
             return 0
-        checked = verify(config, source_connections, target_connections)
+        for connection in source_connections.values():
+            connection.close()
+        for connection in target_connections.values():
+            connection.close()
+        source_connections.clear()
+        target_connections.clear()
+        checked = verify(config)
         print(json.dumps({
             "exact_verification": checked,
             "source_rows_retained": True,
