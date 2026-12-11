@@ -226,54 +226,55 @@ def copy_all_meta(source: psycopg.Connection, target: psycopg.Connection, cols: 
     return copied
 
 
-def copy_attempts(config: dict[str, Any], sources: dict[str, psycopg.Connection],
-                  targets: dict[str, psycopg.Connection], cols: list[str]) -> dict[str, int]:
-    route_keys = sorted(key for key in targets if key != "shard-01")
+
+def copy_attempts(config: dict[str, Any], cols: list[str]) -> dict[str, int]:
+    """Re-route journals source-by-source so no Neon connection sits open too long."""
+    route_keys = sorted(key for key in config["targetDatabaseUrls"] if key != "shard-01")
     if len(route_keys) != 7:
         raise RuntimeError("fetch-attempt journal must retain the seven non-control target route")
     insert = insert_query("player_fetch_attempts", cols)
     totals = {key: 0 for key in route_keys}
-    buffers: dict[str, list[tuple]] = {key: [] for key in route_keys}
 
-    # Merge all three legacy journal sources by player ID before routing. This
-    # keeps every destination's copied prefix stable and makes failed copies
-    # safe to resume with ON CONFLICT DO NOTHING.
-    source_streams = []
     for source_key in ("shard-02", "shard-03", "shard-04"):
-        source = sources[source_key]
-        select = sql.SQL("SELECT {} FROM public.player_fetch_attempts ORDER BY player_id").format(
-            sql.SQL(", ").join(sql.Identifier(name) for name in cols)
-        )
-        source_streams.append(stream_rows(source, select))
+        source = connect(config["sourceDatabaseUrls"][source_key])
+        targets: dict[str, psycopg.Connection] = {}
+        buffers: dict[str, list[tuple]] = {key: [] for key in route_keys}
+        try:
+            for target_key in route_keys:
+                targets[target_key] = connect(config["targetDatabaseUrls"][target_key])
+            select = sql.SQL("SELECT {} FROM public.player_fetch_attempts ORDER BY player_id").format(
+                sql.SQL(", ").join(sql.Identifier(name) for name in cols)
+            )
+            for row in stream_rows(source, select):
+                target_key = route_keys[int(row[0]) % len(route_keys)]
+                batch = buffers[target_key]
+                batch.append(row)
+                if len(batch) >= BATCH_SIZE:
+                    with targets[target_key].cursor() as cur:
+                        execute_insert_batch(cur, insert, batch)
+                    targets[target_key].commit()
+                    totals[target_key] += len(batch)
+                    buffers[target_key] = []
 
-    try:
-        merged = heapq.merge(*source_streams, key=lambda row: int(row[0]))
-        for row in merged:
-            target_key = route_keys[int(row[0]) % len(route_keys)]
-            batch = buffers[target_key]
-            batch.append(row)
-            if len(batch) >= BATCH_SIZE:
-                with targets[target_key].cursor() as cur:
-                    execute_insert_batch(cur, insert, batch)
-                targets[target_key].commit()
-                totals[target_key] += len(batch)
-                buffers[target_key] = []
-
-        for target_key, batch in buffers.items():
-            if batch:
-                with targets[target_key].cursor() as cur:
-                    execute_insert_batch(cur, insert, batch)
-                targets[target_key].commit()
-                totals[target_key] += len(batch)
-    except Exception:
-        for source_key in ("shard-02", "shard-03", "shard-04"):
-            sources[source_key].rollback()
-        raise
-    else:
-        for source_key in ("shard-02", "shard-03", "shard-04"):
-            sources[source_key].commit()
+            for target_key, batch in buffers.items():
+                if batch:
+                    with targets[target_key].cursor() as cur:
+                        execute_insert_batch(cur, insert, batch)
+                    targets[target_key].commit()
+                    totals[target_key] += len(batch)
+            source.commit()
+            print(f"Copied legacy journal source {source_key}.", flush=True)
+        except Exception:
+            source.rollback()
+            for target in targets.values():
+                if not target.closed:
+                    target.rollback()
+            raise
+        finally:
+            source.close()
+            for target in targets.values():
+                target.close()
     return totals
-
 
 def source_orphans(conn: psycopg.Connection) -> int:
     return int(query_one(
@@ -637,58 +638,86 @@ def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
     return verified
 
 
-def copy(config: dict[str, Any], sources: dict[str, psycopg.Connection],
-         targets: dict[str, psycopg.Connection]) -> dict[str, Any]:
-    report: dict[str, Any] = {"player_rows_inserted": 0, "snapshot_rows_inserted": 0,
-                             "meta_rows_inserted": 0, "attempt_rows_inserted": {}}
+
+def copy(config: dict[str, Any]) -> dict[str, Any]:
+    """Copy each player/snapshot group with short-lived source and target sessions."""
+    report: dict[str, Any] = {
+        "player_rows_inserted": 0,
+        "snapshot_rows_inserted": 0,
+        "meta_rows_inserted": 0,
+        "attempt_rows_inserted": {},
+    }
     for group in config["groups"]:
-        source = sources[group["source"]]
+        source_key = group["source"]
         for target_group in group["targets"]:
             target_key = target_group["key"]
-            target = targets[target_key]
             buckets = [int(value) for value in target_group["buckets"]]
-            player_cols = table_columns(source, "players")
-            source.commit()
-            report["player_rows_inserted"] += copy_table_subset(
-                source, target, "players", player_cols, "id", buckets
-            )
-            snapshot_cols = table_columns(source, "player_snapshots")
-            source.commit()
-            report["snapshot_rows_inserted"] += copy_table_subset(
-                source, target, "player_snapshots", snapshot_cols, "player_id", buckets
-            )
-            source.commit()
+
+            source = connect(config["sourceDatabaseUrls"][source_key])
+            target = connect(config["targetDatabaseUrls"][target_key])
+            try:
+                player_cols = table_columns(source, "players")
+                report["player_rows_inserted"] += copy_table_subset(
+                    source, target, "players", player_cols, "id", buckets
+                )
+            finally:
+                source.close()
+                target.close()
+
+            source = connect(config["sourceDatabaseUrls"][source_key])
+            target = connect(config["targetDatabaseUrls"][target_key])
+            try:
+                snapshot_cols = table_columns(source, "player_snapshots")
+                report["snapshot_rows_inserted"] += copy_table_subset(
+                    source, target, "player_snapshots", snapshot_cols, "player_id", buckets
+                )
+            finally:
+                source.close()
+                target.close()
             print(f"Copied player/snapshot bucket group into {target_key}.", flush=True)
 
-    report["meta_rows_inserted"] = copy_all_meta(
-        sources["shard-01"], targets["shard-01"], table_columns(sources["shard-01"], "meta")
-    )
-    report["attempt_rows_inserted"] = copy_attempts(
-        config, sources, targets, table_columns(sources["shard-02"], "player_fetch_attempts")
-    )
+    source = connect(config["sourceDatabaseUrls"]["shard-01"])
+    target = connect(config["targetDatabaseUrls"]["shard-01"])
+    try:
+        report["meta_rows_inserted"] = copy_all_meta(
+            source, target, table_columns(source, "meta")
+        )
+    finally:
+        source.close()
+        target.close()
+
+    attempt_source = connect(config["sourceDatabaseUrls"]["shard-02"])
+    try:
+        attempt_cols = table_columns(attempt_source, "player_fetch_attempts")
+    finally:
+        attempt_source.close()
+    report["attempt_rows_inserted"] = copy_attempts(config, attempt_cols)
     return report
 
 
-def sync_sequences(targets: dict[str, psycopg.Connection]) -> None:
+def sync_sequences(config: dict[str, Any]) -> None:
     """Advance generated-ID sequences after the additive row copy."""
-    for target_key, target in targets.items():
-        for table in ("players", "player_snapshots"):
-            seq_name = query_one(
-                target,
-                "SELECT pg_get_serial_sequence(%s, 'id')",
-                (f"public.{table}",),
-            )[0]
-            if seq_name:
-                with target.cursor() as cur:
-                    cur.execute(
-                        sql.SQL(
-                            "SELECT setval(%s::regclass, COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {}"
-                        ).format(sql.Identifier("public", table)),
-                        (seq_name,),
-                    )
-                target.commit()
-        target.commit()
-
+    for target_key, url in config["targetDatabaseUrls"].items():
+        target = connect(url)
+        try:
+            for table in ("players", "player_snapshots"):
+                seq_name = query_one(
+                    target,
+                    "SELECT pg_get_serial_sequence(%s, 'id')",
+                    (f"public.{table}",),
+                )[0]
+                if seq_name:
+                    with target.cursor() as cur:
+                        cur.execute(
+                            sql.SQL(
+                                "SELECT setval(%s::regclass, COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {}"
+                            ).format(sql.Identifier("public", table)),
+                            (seq_name,),
+                        )
+                    target.commit()
+            target.commit()
+        finally:
+            target.close()
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -731,9 +760,9 @@ def main() -> int:
                 connection.commit()
             for connection in target_connections.values():
                 connection.commit()
-            copied = copy(config, source_connections, target_connections)
+            copied = copy(config)
             print(json.dumps({"copy": copied}, indent=2), flush=True)
-            sync_sequences(target_connections)
+            sync_sequences(config)
             checked = verify(config, source_connections, target_connections)
             print(json.dumps({
                 "exact_verification": checked,
