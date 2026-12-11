@@ -1,0 +1,6 @@
+{
+  "purpose": "Public-runner validation of Altare PR #6 against eight disposable PostgreSQL 16 shard services",
+  "altare_repository": "imu31465/bloxd-player-search-altare",
+  "altare_ref": "feature/eight-shard-runtime",
+  "production_database_access": false
+}
