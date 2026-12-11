@@ -1,4 +1,4 @@
-name: Fetch journal migration
+name: DEPRECATED — Fetch journal migration (superseded by eight-shard rebalance)
 
 on:
   workflow_dispatch:
@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   migrate:
+    if: ${{ false }} # Legacy four-shard Meta journal migration; do not dispatch after eight-shard rebalance.
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
