@@ -13,6 +13,13 @@ which is Pandra-only.
 This repository contains workflow definitions and operational records only.
 The private application source and player data are not copied here.
 
+## 2026-12-11 eight-shard implementation validation
+
+- Source writer's dedicated public-runner integration **[48761072393](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48761072393)** passed: 98 source unit/SQLite tests plus the real PostgreSQL 16 eight-shard writer integration. It exercises all 64 virtual buckets, profile/snapshot writes, control-plane Meta, modulo-seven journal routing, and cross-shard reads. Its paired workflow wiring validation **[48761072112](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48761072112)** also passed.
+- Altare's eight-shard PR **[#6](https://github.com/imu31465/bloxd-player-search-altare/pull/6)** passed public-runner validation **[48761139662](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48761139662)**: compileall, 48 unit/SQLite/migration tests, and live app smoke tests against eight disposable PostgreSQL 16 shards. The smoke covers writes, snapshots, current/former-name search, listing, changes, health, and read-only detail pages. PR remains open and unmerged because production data has not yet been switched.
+- The production data rebalance **[48758334288](https://github.com/imu31465/bloxd-player-search-tasks/actions/runs/48758334288)** is still reported as in progress on its original pinned commit. No target/source DB health query has been made while that writer/ migration job is active. The production cutover gate remains disabled.
+- Test-only source PR **[#25](https://github.com/imu31465/bloxd-player-search/pull/25)** expands the disposable PostgreSQL source-writer test from four to eight shards. Its public-runner evidence above is green; it does not change runtime writer code. Do not treat a green disposable integration as proof that production data has moved.
+
 ## Free Neon eight-shard capacity recovery
 
 The old four-shard 1 GiB capacity ceiling is being addressed with a stable
