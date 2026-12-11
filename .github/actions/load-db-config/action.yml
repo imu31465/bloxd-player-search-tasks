@@ -88,3 +88,4 @@ runs:
             printf 'SHARD_BUCKET_MAP=%s\n' "${bucket_map}"
           } >> "${GITHUB_ENV}"
           unset database_url shard_urls project_ids bucket_map response
+        fi
