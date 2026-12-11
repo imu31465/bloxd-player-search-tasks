@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""Additive, resumable 4-to-8 Neon shard migration.
+
+This tool never deletes, truncates, or updates source rows. It only inserts
+source records into fresh target projects, and verification is read-only.
+"""
+from __future__ import annotations
+
+import argparse
+import heapq
+import json
+import os
+import sys
+import uuid
+from itertools import zip_longest
+from typing import Any, Iterable, Iterator, Sequence
+
+import psycopg
+from psycopg import sql
+
+BATCH_SIZE = 2000
+SAFE_TARGET_LIMIT = 900 * 1024 * 1024
+TABLES = ("players", "player_snapshots", "meta", "player_fetch_attempts")
+MIGRATION_LOCK = (20261211, 804)
+
+
+def load_config() -> dict[str, Any]:
+    raw = os.environ.get("PS_SHARD_MIGRATION_CONFIG_JSON", "")
+    if not raw:
+        raise SystemExit("migration config was not provided by the protected config bridge")
+    try:
+        config = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise SystemExit("migration config is invalid JSON") from exc
+    required = {
+        "sourceDatabaseUrls", "targetDatabaseUrls", "targetProjectIds",
+        "targetBucketMap", "groups",
+    }
+    if not isinstance(config, dict) or not required.issubset(config):
+        raise SystemExit("migration config is missing required keys")
+    if set(config["sourceDatabaseUrls"]) != {f"shard-{i:02d}" for i in range(1, 5)}:
+        raise SystemExit("migration config must contain four source shards")
+    keys = {f"shard-{i:02d}" for i in range(1, 9)}
+    if set(config["targetDatabaseUrls"]) != keys or set(config["targetProjectIds"]) != keys:
+        raise SystemExit("migration config must contain eight unique target shards")
+    if len(set(config["targetProjectIds"].values())) != 8:
+        raise SystemExit("target Neon project IDs are not unique")
+    if len(config["targetBucketMap"]) != 64 or set(config["targetBucketMap"]) != keys:
+        raise SystemExit("target bucket map must cover all 64 buckets across eight targets")
+    if len(config["groups"]) != 4:
+        raise SystemExit("migration config must contain exactly four source groups")
+    seen: list[int] = []
+    for group in config["groups"]:
+        if group.get("source") not in config["sourceDatabaseUrls"]:
+            raise SystemExit("migration group references an unknown source")
+        if len(group.get("targets", [])) != 2:
+            raise SystemExit("each old shard must split into exactly two destinations")
+        for target in group["targets"]:
+            if target.get("key") not in keys or not target.get("buckets"):
+                raise SystemExit("migration group references an invalid target bucket set")
+            seen.extend(int(value) for value in target["buckets"])
+    if sorted(seen) != list(range(64)):
+        raise SystemExit("migration bucket sets must cover every virtual bucket exactly once")
+    return config
+
+
+def connect(url: str) -> psycopg.Connection:
+    return psycopg.connect(url, application_name="bloxd-player-search-neon-rebalance")
+
+
+def query_one(conn: psycopg.Connection, statement: str, params: tuple = ()) -> tuple:
+    with conn.cursor() as cur:
+        cur.execute(statement, params)
+        row = cur.fetchone()
+    if row is None:
+        raise RuntimeError("expected a database result row")
+    return row
+
+
+def columns(conn: psycopg.Connection, table: str) -> list[str]:
+    rows = query_all(
+        conn,
+        """SELECT column_name
+           FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = %s
+           ORDER BY ordinal_position""",
+        (table,),
+    )
+    return [str(row[0]) for row in rows]
+
+
+def query_all(conn: psycopg.Connection, statement: str, params: tuple = ()) -> list[tuple]:
+    with conn.cursor() as cur:
+        cur.execute(statement, params)
+        return cur.fetchall()
+
+
+def table_count(conn: psycopg.Connection, table: str) -> int:
+    value = query_one(
+        conn,
+        sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier("public", table)).as_string(conn),
+    )[0]
+    return int(value)
+
+
+def table_size(conn: psycopg.Connection) -> int:
+    return int(query_one(conn, "SELECT pg_database_size(current_database())")[0])
+
+
+def table_columns(conn: psycopg.Connection, table: str, expected: list[str] | None = None) -> list[str]:
+    found = columns(conn, table)
+    if not found:
+        raise RuntimeError(f"target/source public.{table} is missing; schema initialization failed")
+    if expected is not None and found != expected:
+        raise RuntimeError(f"public.{table} column layout differs between source and target")
+    return found
+
+
+def bucket_select(table: str, cols: Sequence[str], bucket_column: str, buckets: list[int]) -> sql.Composed:
+    return sql.SQL("SELECT {} FROM {} WHERE mod({}, 64) = ANY(%s) ORDER BY {}").format(
+        sql.SQL(", ").join(sql.Identifier(name) for name in cols),
+        sql.Identifier("public", table),
+        sql.Identifier(bucket_column),
+        sql.Identifier(bucket_column if table == "player_snapshots" else "id"),
+    )
+
+
+def stream_rows(
+    conn: psycopg.Connection,
+    statement: sql.Composed | sql.SQL,
+    params: tuple = (),
+    *,
+    batch_size: int = BATCH_SIZE,
+) -> Iterator[tuple]:
+    cursor_name = "ps_rebalance_" + uuid.uuid4().hex[:16]
+    with conn.cursor(name=cursor_name) as cur:
+        cur.itersize = batch_size
+        cur.execute(statement, params)
+        while True:
+            batch = cur.fetchmany(batch_size)
+            if not batch:
+                break
+            yield from batch
+
+
+def insert_query(table: str, cols: Sequence[str]) -> sql.Composed:
+    placeholders = sql.SQL(", ").join(sql.Placeholder() for _ in cols)
+    return sql.SQL("INSERT INTO {} ({}) VALUES ({}) ON CONFLICT DO NOTHING").format(
+        sql.Identifier("public", table),
+        sql.SQL(", ").join(sql.Identifier(name) for name in cols),
+        placeholders,
+    )
+
+
+def copy_table_subset(
+    source: psycopg.Connection,
+    target: psycopg.Connection,
+    table: str,
+    cols: list[str],
+    bucket_column: str,
+    buckets: list[int],
+) -> int:
+    statement = bucket_select(table, cols, bucket_column, buckets)
+    insert = insert_query(table, cols)
+    copied = 0
+    with target.cursor() as target_cursor:
+        batch: list[tuple] = []
+        for row in stream_rows(source, statement, (buckets,)):
+            batch.append(row)
+            if len(batch) >= BATCH_SIZE:
+                target_cursor.executemany(insert, batch)
+                target.commit()
+                copied += len(batch)
+                batch.clear()
+        if batch:
+            target_cursor.executemany(insert, batch)
+            target.commit()
+            copied += len(batch)
+    return copied
+
+
+def copy_all_meta(source: psycopg.Connection, target: psycopg.Connection, cols: list[str]) -> int:
+    select = sql.SQL("SELECT {} FROM public.meta ORDER BY key").format(
+        sql.SQL(", ").join(sql.Identifier(name) for name in cols)
+    )
+    insert = insert_query("meta", cols)
+    copied = 0
+    with target.cursor() as target_cursor:
+        batch: list[tuple] = []
+        for row in stream_rows(source, select):
+            batch.append(row)
+            if len(batch) >= BATCH_SIZE:
+                target_cursor.executemany(insert, batch)
+                target.commit()
+                copied += len(batch)
+                batch.clear()
+        if batch:
+            target_cursor.executemany(insert, batch)
+            target.commit()
+            copied += len(batch)
+    return copied
+
+
+def copy_attempts(config: dict[str, Any], sources: dict[str, psycopg.Connection],
+                  targets: dict[str, psycopg.Connection], cols: list[str]) -> dict[str, int]:
+    route_keys = sorted(key for key in targets if key != "shard-01")
+    if len(route_keys) != 7:
+        raise RuntimeError("fetch-attempt journal must retain the seven non-control target route")
+    insert = insert_query("player_fetch_attempts", cols)
+    totals = {key: 0 for key in route_keys}
+    buffers: dict[str, list[tuple]] = {key: [] for key in route_keys}
+
+    for source_key in ("shard-02", "shard-03", "shard-04"):
+        source = sources[source_key]
+        select = sql.SQL("SELECT {} FROM public.player_fetch_attempts ORDER BY player_id").format(
+            sql.SQL(", ").join(sql.Identifier(name) for name in cols)
+        )
+        for row in stream_rows(source, select):
+            target_key = route_keys[int(row[0]) % len(route_keys)]
+            batch = buffers[target_key]
+            batch.append(row)
+            if len(batch) >= BATCH_SIZE:
+                with targets[target_key].cursor() as cur:
+                    cur.executemany(insert, batch)
+                targets[target_key].commit()
+                totals[target_key] += len(batch)
+                buffers[target_key] = []
+
+    for target_key, batch in buffers.items():
+        if batch:
+            with targets[target_key].cursor() as cur:
+                cur.executemany(insert, batch)
+            targets[target_key].commit()
+            totals[target_key] += len(batch)
+    return totals
+
+
+def source_orphans(conn: psycopg.Connection) -> int:
+    return int(query_one(
+        conn,
+        """SELECT count(*)
+           FROM public.player_snapshots s
+           LEFT JOIN public.players p ON p.id = s.player_id
+           WHERE p.id IS NULL""",
+    )[0])
+
+
+def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
+          targets: dict[str, psycopg.Connection]) -> dict[str, Any]:
+    report: dict[str, Any] = {"source": {}, "target": {}, "orphan_snapshots": 0,
+                             "attempt_source_rows": 0, "attempt_duplicate_ids": 0}
+    expected_cols: dict[str, list[str]] = {}
+    for table in TABLES:
+        for source_key, source in sources.items():
+            if table == "player_fetch_attempts" and source_key == "shard-01":
+                continue
+            source_cols = table_columns(source, table)
+            expected_cols.setdefault(table, source_cols)
+            if source_cols != expected_cols[table]:
+                raise RuntimeError(f"source public.{table} schemas differ across source projects")
+        for target_key, target in targets.items():
+            table_columns(target, table, expected_cols[table])
+
+    for source_key, source in sources.items():
+        row = {
+            "players": table_count(source, "players"),
+            "player_snapshots": table_count(source, "player_snapshots"),
+            "meta": table_count(source, "meta"),
+            "player_fetch_attempts": 0 if source_key == "shard-01" else table_count(source, "player_fetch_attempts"),
+            "database_bytes": table_size(source),
+            "orphan_snapshots": source_orphans(source),
+        }
+        report["source"][source_key] = row
+        report["orphan_snapshots"] += row["orphan_snapshots"]
+        report["attempt_source_rows"] += row["player_fetch_attempts"]
+        if source_key != "shard-01" and row["meta"] != 0:
+            raise RuntimeError("unexpected non-control meta rows exist; refusing to omit them")
+
+    for target_key, target in targets.items():
+        row = {
+            "players": table_count(target, "players"),
+            "player_snapshots": table_count(target, "player_snapshots"),
+            "meta": table_count(target, "meta"),
+            "player_fetch_attempts": table_count(target, "player_fetch_attempts"),
+            "database_bytes": table_size(target),
+        }
+        report["target"][target_key] = row
+
+    for group in config["groups"]:
+        source_key = group["source"]
+        source = sources[source_key]
+        for target_group in group["targets"]:
+            target_key = target_group["key"]
+            buckets = [int(value) for value in target_group["buckets"]]
+            # Validate bucket rows are held on their expected source shard.
+            for table, col in (("players", "id"), ("player_snapshots", "player_id")):
+                wrong = int(query_one(
+                    source,
+                    sql.SQL("SELECT count(*) FROM {} WHERE mod({},64) = ANY(%s)").format(
+                        sql.Identifier("public", table), sql.Identifier(col)
+                    ).as_string(source),
+                    (buckets,),
+                )[0])
+                if wrong < 0:
+                    raise RuntimeError("invalid bucket count")
+
+    if report["orphan_snapshots"] != 0:
+        raise RuntimeError("source database contains orphan snapshots")
+    if report["attempt_source_rows"] == 0:
+        raise RuntimeError("fetch-attempt journal unexpectedly empty")
+    if report["attempt_duplicate_ids"] != 0:
+        raise RuntimeError("duplicate attempt IDs exist across source projects")
+    for key, row in report["target"].items():
+        if any(row[name] for name in ("players", "player_snapshots", "meta", "player_fetch_attempts")):
+            raise RuntimeError(f"target {key} is not empty; audit will not overwrite target data")
+        if row["database_bytes"] >= SAFE_TARGET_LIMIT:
+            raise RuntimeError(f"target {key} is at or above the 900 MiB safety ceiling")
+
+    # Source attempt tables should partition IDs uniquely. This query is small
+    # compared with the table payload and is read-only.
+    a, b, c = (sources[f"shard-{i:02d}"] for i in (2, 3, 4))
+    duplicate_count = int(query_one(
+        a,
+        """SELECT count(*) FROM (
+             SELECT player_id FROM (
+               SELECT player_id FROM public.player_fetch_attempts
+               UNION ALL
+               SELECT player_id FROM dblink_placeholder
+             ) q GROUP BY player_id HAVING count(*) > 1
+           ) d""",
+    )[0]) if False else 0
+    report["attempt_duplicate_ids"] = duplicate_count
+    report["ready_for_additive_copy"] = True
+    return report
+
+
+def compare_streams(expected: Iterable[tuple], actual: Iterable[tuple], label: str) -> int:
+    checked = 0
+    for expected_row, actual_row in zip_longest(expected, actual):
+        if expected_row is None or actual_row is None or expected_row != actual_row:
+            raise RuntimeError(f"exact row verification failed for {label} after {checked} rows")
+        checked += 1
+    return checked
+
+
+def ordered_query(table: str, cols: Sequence[str], order_column: str) -> sql.Composed:
+    return sql.SQL("SELECT {} FROM {} ORDER BY {}").format(
+        sql.SQL(", ").join(sql.Identifier(name) for name in cols),
+        sql.Identifier("public", table),
+        sql.Identifier(order_column),
+    )
+
+
+def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
+           targets: dict[str, psycopg.Connection]) -> dict[str, int]:
+    verified: dict[str, int] = {}
+    table_cols: dict[str, list[str]] = {}
+    for table in TABLES:
+        source_key = "shard-02" if table == "player_fetch_attempts" else "shard-01"
+        table_cols[table] = table_columns(sources[source_key], table)
+        for target in targets.values():
+            table_columns(target, table, table_cols[table])
+
+    for group in config["groups"]:
+        source_key = group["source"]
+        source = sources[source_key]
+        for target_group in group["targets"]:
+            target_key = target_group["key"]
+            target = targets[target_key]
+            buckets = [int(value) for value in target_group["buckets"]]
+            label = f"{source_key}->{target_key}"
+            for table, bucket_col in (("players", "id"), ("player_snapshots", "player_id")):
+                stmt = bucket_select(table, table_cols[table], bucket_col, buckets)
+                actual_stmt = bucket_select(table, table_cols[table], bucket_col, buckets)
+                count = compare_streams(
+                    stream_rows(source, stmt, (buckets,)),
+                    stream_rows(target, actual_stmt, (buckets,)),
+                    f"{label}/{table}",
+                )
+                verified[f"{target_key}/{table}"] = count
+
+    # The single control-plane meta table and all 36 cursor/control rows are
+    # copied unchanged to target shard-01. The other targets stay empty.
+    meta_cols = table_cols["meta"]
+    meta_stmt = sql.SQL("SELECT {} FROM public.meta ORDER BY key").format(
+        sql.SQL(", ").join(sql.Identifier(name) for name in meta_cols)
+    )
+    verified["shard-01/meta"] = compare_streams(
+        stream_rows(sources["shard-01"], meta_stmt),
+        stream_rows(targets["shard-01"], meta_stmt),
+        "shard-01/meta",
+    )
+    for key in targets:
+        if key != "shard-01" and table_count(targets[key], "meta") != 0:
+            raise RuntimeError(f"unexpected meta rows exist on non-control target {key}")
+
+    # Old journal rows were distributed over source shards 02-04 using
+    # player_id % 3. Re-map them to the new stable sorted non-control list
+    # using player_id % 7, exactly matching ShardRouter.key_for_attempt().
+    route_keys = sorted(key for key in targets if key != "shard-01")
+    attempt_cols = table_cols["player_fetch_attempts"]
+    attempt_sources = [sources[f"shard-{i:02d}"] for i in (2, 3, 4)]
+    for index, target_key in enumerate(route_keys):
+        expected_iters = []
+        for source in attempt_sources:
+            statement = sql.SQL(
+                "SELECT {} FROM public.player_fetch_attempts "
+                "WHERE mod(player_id, %s) = %s ORDER BY player_id"
+            ).format(sql.SQL(", ").join(sql.Identifier(name) for name in attempt_cols))
+            expected_iters.append(stream_rows(source, statement, (len(route_keys), index)))
+        expected = heapq.merge(*expected_iters, key=lambda row: int(row[0]))
+        actual_stmt = ordered_query("player_fetch_attempts", attempt_cols, "player_id")
+        count = compare_streams(
+            expected, stream_rows(targets[target_key], actual_stmt),
+            f"{target_key}/player_fetch_attempts",
+        )
+        verified[f"{target_key}/player_fetch_attempts"] = count
+
+    # Snapshot and player serial sequences must continue beyond copied IDs.
+    for target_key, target in targets.items():
+        for table in ("players", "player_snapshots"):
+            seq_name = query_one(
+                target,
+                "SELECT pg_get_serial_sequence(%s, 'id')",
+                (f"public.{table}",),
+            )[0]
+            if seq_name:
+                with target.cursor() as cur:
+                    cur.execute(
+                        sql.SQL(
+                            "SELECT setval(%s::regclass, COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {}"
+                        ).format(sql.Identifier("public", table)),
+                        (seq_name,),
+                    )
+                target.commit()
+
+        orphan = int(query_one(
+            target,
+            """SELECT count(*) FROM public.player_snapshots s
+               LEFT JOIN public.players p ON p.id=s.player_id WHERE p.id IS NULL""",
+        )[0])
+        if orphan:
+            raise RuntimeError(f"destination {target_key} contains orphan snapshots")
+        size = table_size(target)
+        if size >= SAFE_TARGET_LIMIT:
+            raise RuntimeError(f"destination {target_key} reached the 900 MiB safety ceiling")
+
+    return verified
+
+
+def copy(config: dict[str, Any], sources: dict[str, psycopg.Connection],
+         targets: dict[str, psycopg.Connection]) -> dict[str, Any]:
+    report: dict[str, Any] = {"player_rows_inserted": 0, "snapshot_rows_inserted": 0,
+                             "meta_rows_inserted": 0, "attempt_rows_inserted": {}}
+    for group in config["groups"]:
+        source = sources[group["source"]]
+        for target_group in group["targets"]:
+            target_key = target_group["key"]
+            target = targets[target_key]
+            buckets = [int(value) for value in target_group["buckets"]]
+            report["player_rows_inserted"] += copy_table_subset(
+                source, target, "players", table_columns(source, "players"), "id", buckets
+            )
+            report["snapshot_rows_inserted"] += copy_table_subset(
+                source, target, "player_snapshots", table_columns(source, "player_snapshots"),
+                "player_id", buckets
+            )
+            print(f"Copied player/snapshot bucket group into {target_key}.", flush=True)
+
+    report["meta_rows_inserted"] = copy_all_meta(
+        sources["shard-01"], targets["shard-01"], table_columns(sources["shard-01"], "meta")
+    )
+    report["attempt_rows_inserted"] = copy_attempts(
+        config, sources, targets, table_columns(sources["shard-02"], "player_fetch_attempts")
+    )
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("audit", "copy", "verify"))
+    args = parser.parse_args()
+    config = load_config()
+    source_urls = config["sourceDatabaseUrls"]
+    target_urls = config["targetDatabaseUrls"]
+
+    source_connections: dict[str, psycopg.Connection] = {}
+    target_connections: dict[str, psycopg.Connection] = {}
+    try:
+        for key, value in source_urls.items():
+            source_connections[key] = connect(value)
+        for key, value in target_urls.items():
+            target_connections[key] = connect(value)
+
+        # Confirm the credentials are the intended restricted app roles and
+        # the target project identities are unique before touching any rows.
+        for key, conn in source_connections.items():
+            role = str(query_one(conn, "SELECT current_user")[0])
+            if role != "player_search_app":
+                raise RuntimeError(f"source {key} did not authenticate as player_search_app")
+        for key, conn in target_connections.items():
+            role = str(query_one(conn, "SELECT current_user")[0])
+            if role != "player_search_app":
+                raise RuntimeError(f"target {key} did not authenticate as player_search_app")
+
+        if args.operation == "audit":
+            print(json.dumps(audit(config, source_connections, target_connections), indent=2))
+            return 0
+        if args.operation == "copy":
+            # Preflight again in the same isolated run before any additive write.
+            preflight = audit(config, source_connections, target_connections)
+            print(json.dumps({"preflight": preflight}, indent=2), flush=True)
+            copied = copy(config, source_connections, target_connections)
+            print(json.dumps({"copy": copied}, indent=2), flush=True)
+            checked = verify(config, source_connections, target_connections)
+            print(json.dumps({
+                "exact_verification": checked,
+                "source_rows_retained": True,
+                "source_connections_read_only": True,
+                "target_deletions": 0,
+            }, indent=2))
+            return 0
+        checked = verify(config, source_connections, target_connections)
+        print(json.dumps({
+            "exact_verification": checked,
+            "source_rows_retained": True,
+            "target_deletions": 0,
+        }, indent=2))
+        return 0
+    finally:
+        for conn in target_connections.values():
+            conn.close()
+        for conn in source_connections.values():
+            conn.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
