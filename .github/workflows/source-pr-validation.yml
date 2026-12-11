@@ -265,7 +265,7 @@ jobs:
         working-directory: src
         run: python tests/verify_postgres_shard_writes.py
 
-# Post-deploy regression: Altare main's startup must provision both current-name and history-name GIN indexes on all four shards.
+# Post-deploy regression: Altare main's startup must provision both current-name and history-name GIN indexes on all eight shards.
   validate-altare:
     name: Altare reader and migration tests
     runs-on: ubuntu-latest
@@ -331,6 +331,58 @@ jobs:
           POSTGRES_DB: postgres
         ports:
           - 5437:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-05:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5440:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-06:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5441:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-07:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5442:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      pg-shard-08:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5443:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 10s
@@ -410,12 +462,12 @@ jobs:
           fi
           grep -q "test_dry_run_copy_resume_manifests_read_only_and_sequences" altare-tests.log
 
-      - name: Verify current and former-name trigram indexes on all four PostgreSQL shards
+      - name: Verify current and former-name trigram indexes on all eight PostgreSQL shards
         working-directory: altare
         env:
           DATABASE_URL: "postgresql+psycopg://postgres:postgres@127.0.0.1:5434/postgres"
-          SHARD_DATABASE_URLS: '{"shard-01":"postgresql+psycopg://postgres:postgres@127.0.0.1:5434/postgres","shard-02":"postgresql+psycopg://postgres:postgres@127.0.0.1:5435/postgres","shard-03":"postgresql+psycopg://postgres:postgres@127.0.0.1:5436/postgres","shard-04":"postgresql+psycopg://postgres:postgres@127.0.0.1:5437/postgres"}'
-          SHARD_PROJECT_IDS: '{"shard-01":"test-shard-01","shard-02":"test-shard-02","shard-03":"test-shard-03","shard-04":"test-shard-04"}'
+          SHARD_DATABASE_URLS: '{"shard-01":"postgresql+psycopg://postgres:postgres@127.0.0.1:5434/postgres","shard-02":"postgresql+psycopg://postgres:postgres@127.0.0.1:5435/postgres","shard-03":"postgresql+psycopg://postgres:postgres@127.0.0.1:5436/postgres","shard-04":"postgresql+psycopg://postgres:postgres@127.0.0.1:5437/postgres","shard-05":"postgresql+psycopg://postgres:postgres@127.0.0.1:5440/postgres","shard-06":"postgresql+psycopg://postgres:postgres@127.0.0.1:5441/postgres","shard-07":"postgresql+psycopg://postgres:postgres@127.0.0.1:5442/postgres","shard-08":"postgresql+psycopg://postgres:postgres@127.0.0.1:5443/postgres"}'
+          SHARD_PROJECT_IDS: '{"shard-01":"test-shard-01","shard-02":"test-shard-02","shard-03":"test-shard-03","shard-04":"test-shard-04","shard-05":"test-shard-05","shard-06":"test-shard-06","shard-07":"test-shard-07","shard-08":"test-shard-08"}'
           APP_PASSWORD: "altare-index-ci-password-000000000000000000000000"
           SECRET_KEY: "altare-index-ci-secret-key-000000000000000000000"
           RATELIMIT_STORAGE_URI: "memory://"
@@ -426,8 +478,8 @@ jobs:
 
           shard_urls = json.loads(os.environ["SHARD_DATABASE_URLS"])
           keys = list(shard_urls)
-          if len(keys) != 4:
-              raise SystemExit(f"Expected four PostgreSQL shards, got {len(keys)}")
+          if len(keys) != 8:
+              raise SystemExit(f"Expected eight PostgreSQL shards, got {len(keys)}")
           os.environ["SHARD_BUCKET_MAP"] = json.dumps(
               [key for key in keys for _ in range(64 // len(keys))]
           )
