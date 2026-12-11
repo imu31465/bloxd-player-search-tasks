@@ -56,7 +56,7 @@ jobs:
           with urllib.request.urlopen(request, timeout=30) as response:
               runs = json.load(response).get("workflow_runs", [])
 
-          writer_ids = {426133178, 426133230, 426133266}
+          writer_ids = {426133178, 426133230, 426133266, 428603238}
           active_statuses = {"queued", "in_progress", "waiting", "requested"}
           active = [
               run for run in runs
