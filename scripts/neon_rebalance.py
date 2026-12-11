@@ -148,7 +148,7 @@ def stream_rows(
 
 
 def adapt_insert_row(row: tuple) -> tuple:
-    """Wrap Python JSON values explicitly for psycopg 3's PostgreSQL JSONB adapter."""
+    """Wrap Python JSON values explicitly for psycopg 3's PostgreSQL JSON adapter."""
     return tuple(Json(value) if isinstance(value, (dict, list)) else value for value in row)
 
 
@@ -409,6 +409,8 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             duplicate_count += 1
         previous_id = player_id
     report["attempt_duplicate_ids"] = duplicate_count
+    for connection in sources.values():
+        connection.commit()
 
     if report["orphan_snapshots"] != 0:
         raise RuntimeError("source database contains orphan snapshots")
@@ -452,6 +454,8 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
                         f"target {target_key}/{table} contains rows outside its verified source subset"
                     )
                 existing_verified[target_key][table] = matched
+                source.commit()
+                target.commit()
 
             if report["target"][target_key]["database_bytes"] >= SAFE_TARGET_LIMIT:
                 raise RuntimeError(f"target {target_key} is at or above the 900 MiB safety ceiling")
@@ -475,6 +479,8 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
     if verified_meta != control_meta_count:
         raise RuntimeError("control metadata contains rows outside the verified source subset")
     existing_verified["shard-01"]["meta"] = verified_meta
+    meta_source.commit()
+    control_target.commit()
     for key in targets:
         if key != "shard-01" and report["target"][key]["meta"] != 0:
             raise RuntimeError(f"unexpected control metadata exists on {key}")
