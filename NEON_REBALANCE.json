@@ -1,5 +1,5 @@
 {
-  "operation": "copy",
-  "note": "Resume additive copy: verify previously copied target rows against source, then fill missing rows; source rows remain unchanged.",
-  "retry": 6
+  "operation": "audit",
+  "note": "Validate the three previously copied player/snapshot targets against their exact source buckets; all rows remain additive and source-preserved.",
+  "retry": 7
 }
