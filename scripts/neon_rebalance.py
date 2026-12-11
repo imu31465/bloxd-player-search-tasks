@@ -227,13 +227,24 @@ def copy_all_meta(source: psycopg.Connection, target: psycopg.Connection, cols: 
 
 
 
-def copy_attempts(config: dict[str, Any], cols: list[str]) -> dict[str, int]:
-    """Re-route journals source-by-source so no Neon connection sits open too long."""
+
+def copy_attempts(
+    config: dict[str, Any],
+    cols: list[str],
+    *,
+    existing_attempt_rows: dict[str, int],
+    expected_attempt_rows: dict[str, int],
+) -> dict[str, int]:
+    """Re-route journals source-by-source and skip already complete targets."""
     route_keys = sorted(key for key in config["targetDatabaseUrls"] if key != "shard-01")
     if len(route_keys) != 7:
         raise RuntimeError("fetch-attempt journal must retain the seven non-control target route")
     insert = insert_query("player_fetch_attempts", cols)
     totals = {key: 0 for key in route_keys}
+    complete_targets = {
+        key for key in route_keys
+        if int(existing_attempt_rows.get(key, 0)) == int(expected_attempt_rows.get(key, -1))
+    }
 
     for source_key in ("shard-02", "shard-03", "shard-04"):
         source = connect(config["sourceDatabaseUrls"][source_key])
@@ -241,12 +252,15 @@ def copy_attempts(config: dict[str, Any], cols: list[str]) -> dict[str, int]:
         buffers: dict[str, list[tuple]] = {key: [] for key in route_keys}
         try:
             for target_key in route_keys:
-                targets[target_key] = connect(config["targetDatabaseUrls"][target_key])
+                if target_key not in complete_targets:
+                    targets[target_key] = connect(config["targetDatabaseUrls"][target_key])
             select = sql.SQL("SELECT {} FROM public.player_fetch_attempts ORDER BY player_id").format(
                 sql.SQL(", ").join(sql.Identifier(name) for name in cols)
             )
             for row in stream_rows(source, select):
                 target_key = route_keys[int(row[0]) % len(route_keys)]
+                if target_key in complete_targets:
+                    continue
                 batch = buffers[target_key]
                 batch.append(row)
                 if len(batch) >= BATCH_SIZE:
@@ -395,6 +409,21 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             raise RuntimeError(f"source {source_key} contains players outside its declared 16-bucket range")
         if totals["player_snapshots"] != source_row["player_snapshots"]:
             raise RuntimeError(f"source {source_key} contains snapshots outside its declared 16-bucket range")
+
+    # Calculate each exact expected modulo-seven destination count.
+    # Retry logic can then skip data subsets that the audit has already proven
+    # complete and value-identical.
+    route_keys = sorted(key for key in targets if key != "shard-01")
+    expected_attempt_rows: dict[str, int] = {key: 0 for key in route_keys}
+    for index, target_key in enumerate(route_keys):
+        for source_key in ("shard-02", "shard-03", "shard-04"):
+            expected_attempt_rows[target_key] += int(query_one(
+                sources[source_key],
+                "SELECT count(*) FROM public.player_fetch_attempts WHERE mod(player_id, %s) = %s",
+                (len(route_keys), index),
+            )[0])
+            sources[source_key].commit()
+    report["expected_attempt_rows"] = expected_attempt_rows
 
     # The three source journals were independently routed by modulo-3.
     # Prove that no player journal key exists in more than one source before
@@ -656,61 +685,89 @@ def verify(config: dict[str, Any]) -> dict[str, int]:
 
     return verified
 
-def copy(config: dict[str, Any]) -> dict[str, Any]:
-    """Copy each player/snapshot group with short-lived source and target sessions."""
+
+def copy(
+    config: dict[str, Any],
+    preflight: dict[str, Any],
+) -> dict[str, Any]:
+    """Copy only missing subsets; exact-complete subsets are skipped."""
     report: dict[str, Any] = {
         "player_rows_inserted": 0,
         "snapshot_rows_inserted": 0,
         "meta_rows_inserted": 0,
         "attempt_rows_inserted": {},
+        "skipped_complete_targets": [],
     }
+    existing = preflight["existing_target_rows_verified"]
+    expected_buckets = preflight["bucket_rows"]
+
     for group in config["groups"]:
         source_key = group["source"]
         for target_group in group["targets"]:
             target_key = target_group["key"]
             buckets = [int(value) for value in target_group["buckets"]]
+            for table, column in (("players", "id"), ("player_snapshots", "player_id")):
+                expected_rows = int(expected_buckets[target_key][table])
+                verified_rows = int(existing.get(target_key, {}).get(table, 0))
+                if verified_rows == expected_rows:
+                    report["skipped_complete_targets"].append(f"{target_key}/{table}")
+                    continue
 
-            source = connect(config["sourceDatabaseUrls"][source_key])
-            target = connect(config["targetDatabaseUrls"][target_key])
-            try:
-                player_cols = table_columns(source, "players")
-                report["player_rows_inserted"] += copy_table_subset(
-                    source, target, "players", player_cols, "id", buckets
-                )
-            finally:
-                source.close()
-                target.close()
+                source = connect(config["sourceDatabaseUrls"][source_key])
+                target = connect(config["targetDatabaseUrls"][target_key])
+                try:
+                    table_cols = table_columns(source, table)
+                    inserted = copy_table_subset(
+                        source, target, table, table_cols, column, buckets
+                    )
+                    if table == "players":
+                        report["player_rows_inserted"] += inserted
+                    else:
+                        report["snapshot_rows_inserted"] += inserted
+                finally:
+                    source.close()
+                    target.close()
+            print(f"Checked/copied bucket group into {target_key}.", flush=True)
 
-            source = connect(config["sourceDatabaseUrls"][source_key])
-            target = connect(config["targetDatabaseUrls"][target_key])
-            try:
-                snapshot_cols = table_columns(source, "player_snapshots")
-                report["snapshot_rows_inserted"] += copy_table_subset(
-                    source, target, "player_snapshots", snapshot_cols, "player_id", buckets
-                )
-            finally:
-                source.close()
-                target.close()
-            print(f"Copied player/snapshot bucket group into {target_key}.", flush=True)
-
-    source = connect(config["sourceDatabaseUrls"]["shard-01"])
-    target = connect(config["targetDatabaseUrls"]["shard-01"])
-    try:
-        report["meta_rows_inserted"] = copy_all_meta(
-            source, target, table_columns(source, "meta")
-        )
-    finally:
-        source.close()
-        target.close()
+    meta_expected = int(preflight["source"]["shard-01"]["meta"])
+    meta_verified = int(existing.get("shard-01", {}).get("meta", 0))
+    if meta_verified == meta_expected:
+        report["skipped_complete_targets"].append("shard-01/meta")
+    else:
+        source = connect(config["sourceDatabaseUrls"]["shard-01"])
+        target = connect(config["targetDatabaseUrls"]["shard-01"])
+        try:
+            report["meta_rows_inserted"] = copy_all_meta(
+                source, target, table_columns(source, "meta")
+            )
+        finally:
+            source.close()
+            target.close()
 
     attempt_source = connect(config["sourceDatabaseUrls"]["shard-02"])
     try:
         attempt_cols = table_columns(attempt_source, "player_fetch_attempts")
     finally:
         attempt_source.close()
-    report["attempt_rows_inserted"] = copy_attempts(config, attempt_cols)
-    return report
 
+    existing_attempts = {
+        key: int(existing.get(key, {}).get("player_fetch_attempts", 0))
+        for key in preflight["expected_attempt_rows"]
+    }
+    expected_attempts = {
+        key: int(value) for key, value in preflight["expected_attempt_rows"].items()
+    }
+    report["attempt_rows_inserted"] = copy_attempts(
+        config, attempt_cols,
+        existing_attempt_rows=existing_attempts,
+        expected_attempt_rows=expected_attempts,
+    )
+    report["skipped_complete_targets"].extend(
+        f"{key}/player_fetch_attempts"
+        for key, expected_rows in expected_attempts.items()
+        if existing_attempts[key] == expected_rows
+    )
+    return report
 
 def sync_sequences(config: dict[str, Any]) -> None:
     """Advance generated-ID sequences after the additive row copy."""
@@ -777,7 +834,7 @@ def main() -> int:
                 connection.close()
             source_connections.clear()
             target_connections.clear()
-            copied = copy(config)
+            copied = copy(config, preflight)
             print(json.dumps({"copy": copied}, indent=2), flush=True)
             sync_sequences(config)
             checked = verify(config)
