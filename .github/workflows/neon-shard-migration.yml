@@ -197,6 +197,18 @@ jobs:
           echo "::error::Could not publish the verified writer resume."
           exit 1
 
+      - name: Dispatch first Census on the verified eight-shard runtime
+        if: steps.requested.outputs.operation == 'resume'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/${REPOSITORY}/actions/workflows/census.yml/dispatches" \
+            -f ref=main -f 'inputs[window]=0'
+          echo "First bounded Census dispatch accepted; the continuation controller owns subsequent Enrich batches."
+
       - name: Upload non-sensitive migration report
         if: always() && (hashFiles('neon-rebalance-report.json') != '' || hashFiles('exact-verification.json') != '')
         uses: actions/upload-artifact@v4
