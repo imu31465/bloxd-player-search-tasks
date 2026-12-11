@@ -186,10 +186,13 @@ def copy_table_subset(
                     target.commit()
                     copied += len(batch)
                     batch.clear()
+                    if copied % 50_000 == 0:
+                        print(f"{table}: copied {copied:,} rows into destination.", flush=True)
             if batch:
                 execute_insert_batch(target_cursor, insert, batch)
                 target.commit()
                 copied += len(batch)
+                print(f"{table}: copied {copied:,} rows into destination.", flush=True)
     except Exception:
         source.rollback()
         raise
@@ -257,8 +260,12 @@ def copy_attempts(
             select = sql.SQL("SELECT {} FROM public.player_fetch_attempts ORDER BY player_id").format(
                 sql.SQL(", ").join(sql.Identifier(name) for name in cols)
             )
+            processed = 0
             for row in stream_rows(source, select):
+                processed += 1
                 target_key = route_keys[int(row[0]) % len(route_keys)]
+                if processed % 50_000 == 0:
+                    print(f"{source_key}: scanned {processed:,} journal rows.", flush=True)
                 if target_key in complete_targets:
                     continue
                 batch = buffers[target_key]
@@ -620,6 +627,7 @@ def verify(config: dict[str, Any]) -> dict[str, int]:
                         f"{label}/{table}",
                     )
                     verified[f"{target_key}/{table}"] = count
+                    print(f"Verified {target_key}/{table}: {count:,} exact rows.", flush=True)
                 finally:
                     source.close()
                     target.close()
@@ -636,6 +644,7 @@ def verify(config: dict[str, Any]) -> dict[str, int]:
             stream_rows(meta_target, meta_stmt),
             "shard-01/meta",
         )
+        print(f"Verified shard-01/meta: {verified['shard-01/meta']:,} exact rows.", flush=True)
     finally:
         meta_source.close()
         meta_target.close()
@@ -662,6 +671,7 @@ def verify(config: dict[str, Any]) -> dict[str, int]:
                 f"{target_key}/player_fetch_attempts",
             )
             verified[f"{target_key}/player_fetch_attempts"] = count
+            print(f"Verified {target_key}/player_fetch_attempts: {count:,} exact rows.", flush=True)
         finally:
             for source in attempt_sources.values():
                 source.close()
