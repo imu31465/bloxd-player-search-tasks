@@ -17,11 +17,12 @@ on:
       - "CUTOVER.json"
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
 concurrency:
-  group: private-source-pr-validation
+  group: player-search-writers
   cancel-in-progress: false
 
 jobs:
@@ -634,6 +635,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Refuse production database reads while a writer or controller is queued
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPOSITORY}/actions/runs?per_page=100" > runs.json
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          payload = json.loads(Path("runs.json").read_text(encoding="utf-8"))
+          blocked_workflows = {426133178, 426133230, 426133266, 428603238}
+          active_statuses = {"queued", "in_progress", "waiting", "requested"}
+          current = int(os.environ["CURRENT_RUN_ID"])
+          conflicts = [
+              run for run in payload.get("workflow_runs", [])
+              if int(run.get("id", 0)) != current
+              and int(run.get("workflow_id", 0)) in blocked_workflows
+              and run.get("status") in active_statuses
+          ]
+          if conflicts:
+              raise SystemExit("Refusing production DB health/read checks while a writer/controller is active or queued.")
+          print("No writer or continuation controller is active or queued.")
+          PY
       - name: Check public gateway health across eight shards
         shell: bash
         run: |
