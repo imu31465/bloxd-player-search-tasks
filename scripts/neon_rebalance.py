@@ -262,6 +262,9 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             if source_cols != expected_cols[table]:
                 raise RuntimeError(f"source public.{table} schemas differ across source projects")
         for target_key, target in targets.items():
+            if table == "player_fetch_attempts" and target_key == "shard-01":
+                # The control shard intentionally has no per-player journal table.
+                continue
             table_columns(target, table, expected_cols[table])
 
     for source_key, source in sources.items():
@@ -284,7 +287,7 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             "players": table_count(target, "players"),
             "player_snapshots": table_count(target, "player_snapshots"),
             "meta": table_count(target, "meta"),
-            "player_fetch_attempts": table_count(target, "player_fetch_attempts"),
+            "player_fetch_attempts": 0 if target_key == "shard-01" else table_count(target, "player_fetch_attempts"),
             "database_bytes": table_size(target),
         }
         report["target"][target_key] = row
@@ -392,7 +395,9 @@ def verify(config: dict[str, Any], sources: dict[str, psycopg.Connection],
     for table in TABLES:
         source_key = "shard-02" if table == "player_fetch_attempts" else "shard-01"
         table_cols[table] = table_columns(sources[source_key], table)
-        for target in targets.values():
+        for target_key, target in targets.items():
+            if table == "player_fetch_attempts" and target_key == "shard-01":
+                continue
             table_columns(target, table, table_cols[table])
 
     for group in config["groups"]:
