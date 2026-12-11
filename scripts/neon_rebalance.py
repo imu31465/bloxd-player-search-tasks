@@ -176,19 +176,25 @@ def copy_table_subset(
     statement = bucket_select(table, cols, bucket_column, buckets)
     insert = insert_query(table, cols)
     copied = 0
-    with target.cursor() as target_cursor:
-        batch: list[tuple] = []
-        for row in stream_rows(source, statement, (buckets,)):
-            batch.append(row)
-            if len(batch) >= BATCH_SIZE:
+    try:
+        with target.cursor() as target_cursor:
+            batch: list[tuple] = []
+            for row in stream_rows(source, statement, (buckets,)):
+                batch.append(row)
+                if len(batch) >= BATCH_SIZE:
+                    execute_insert_batch(target_cursor, insert, batch)
+                    target.commit()
+                    copied += len(batch)
+                    batch.clear()
+            if batch:
                 execute_insert_batch(target_cursor, insert, batch)
                 target.commit()
                 copied += len(batch)
-                batch.clear()
-        if batch:
-            execute_insert_batch(target_cursor, insert, batch)
-            target.commit()
-            copied += len(batch)
+    except Exception:
+        source.rollback()
+        raise
+    else:
+        source.commit()
     return copied
 
 
@@ -198,19 +204,25 @@ def copy_all_meta(source: psycopg.Connection, target: psycopg.Connection, cols: 
     )
     insert = insert_query("meta", cols)
     copied = 0
-    with target.cursor() as target_cursor:
-        batch: list[tuple] = []
-        for row in stream_rows(source, select):
-            batch.append(row)
-            if len(batch) >= BATCH_SIZE:
+    try:
+        with target.cursor() as target_cursor:
+            batch: list[tuple] = []
+            for row in stream_rows(source, select):
+                batch.append(row)
+                if len(batch) >= BATCH_SIZE:
+                    execute_insert_batch(target_cursor, insert, batch)
+                    target.commit()
+                    copied += len(batch)
+                    batch.clear()
+            if batch:
                 execute_insert_batch(target_cursor, insert, batch)
                 target.commit()
                 copied += len(batch)
-                batch.clear()
-        if batch:
-            execute_insert_batch(target_cursor, insert, batch)
-            target.commit()
-            copied += len(batch)
+    except Exception:
+        source.rollback()
+        raise
+    else:
+        source.commit()
     return copied
 
 
@@ -234,24 +246,32 @@ def copy_attempts(config: dict[str, Any], sources: dict[str, psycopg.Connection]
         )
         source_streams.append(stream_rows(source, select))
 
-    merged = heapq.merge(*source_streams, key=lambda row: int(row[0]))
-    for row in merged:
-        target_key = route_keys[int(row[0]) % len(route_keys)]
-        batch = buffers[target_key]
-        batch.append(row)
-        if len(batch) >= BATCH_SIZE:
-            with targets[target_key].cursor() as cur:
-                execute_insert_batch(cur, insert, batch)
-            targets[target_key].commit()
-            totals[target_key] += len(batch)
-            buffers[target_key] = []
+    try:
+        merged = heapq.merge(*source_streams, key=lambda row: int(row[0]))
+        for row in merged:
+            target_key = route_keys[int(row[0]) % len(route_keys)]
+            batch = buffers[target_key]
+            batch.append(row)
+            if len(batch) >= BATCH_SIZE:
+                with targets[target_key].cursor() as cur:
+                    execute_insert_batch(cur, insert, batch)
+                targets[target_key].commit()
+                totals[target_key] += len(batch)
+                buffers[target_key] = []
 
-    for target_key, batch in buffers.items():
-        if batch:
-            with targets[target_key].cursor() as cur:
-                execute_insert_batch(cur, insert, batch)
-            targets[target_key].commit()
-            totals[target_key] += len(batch)
+        for target_key, batch in buffers.items():
+            if batch:
+                with targets[target_key].cursor() as cur:
+                    execute_insert_batch(cur, insert, batch)
+                targets[target_key].commit()
+                totals[target_key] += len(batch)
+    except Exception:
+        for source_key in ("shard-02", "shard-03", "shard-04"):
+            sources[source_key].rollback()
+        raise
+    else:
+        for source_key in ("shard-02", "shard-03", "shard-04"):
+            sources[source_key].commit()
     return totals
 
 
@@ -263,6 +283,38 @@ def source_orphans(conn: psycopg.Connection) -> int:
            LEFT JOIN public.players p ON p.id = s.player_id
            WHERE p.id IS NULL""",
     )[0])
+
+
+def compare_subset_rows(
+    expected: Iterable[tuple],
+    actual: Iterable[tuple],
+    key_indices: tuple[int, ...],
+    label: str,
+) -> int:
+    """Verify every existing destination row exactly matches its source row.
+
+    The destination may contain a valid partial copy. Missing rows are allowed
+    here because the subsequent ON CONFLICT DO NOTHING pass fills them; extra,
+    misplaced, or changed rows always fail closed.
+    """
+    expected_iter = iter(expected)
+    expected_row = next(expected_iter, None)
+    checked = 0
+
+    def row_key(row: tuple) -> tuple:
+        return tuple(row[index] for index in key_indices)
+
+    for actual_row in actual:
+        actual_key = row_key(actual_row)
+        while expected_row is not None and row_key(expected_row) < actual_key:
+            expected_row = next(expected_iter, None)
+        if expected_row is None or row_key(expected_row) != actual_key:
+            raise RuntimeError(f"destination has an unknown row in {label}")
+        if tuple(expected_row) != tuple(actual_row):
+            raise RuntimeError(f"destination row differs from source in {label}")
+        checked += 1
+        expected_row = next(expected_iter, None)
+    return checked
 
 
 def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
@@ -364,11 +416,107 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
         raise RuntimeError("fetch-attempt journal unexpectedly empty")
     if report["attempt_duplicate_ids"] != 0:
         raise RuntimeError("duplicate attempt IDs exist across source projects")
-    for key, row in report["target"].items():
-        if any(row[name] for name in ("players", "player_snapshots", "meta", "player_fetch_attempts")):
-            raise RuntimeError(f"target {key} is not empty; audit will not overwrite target data")
-        if row["database_bytes"] >= SAFE_TARGET_LIMIT:
-            raise RuntimeError(f"target {key} is at or above the 900 MiB safety ceiling")
+    # Validate any previously copied rows rather than rejecting non-empty
+    # targets. This makes a timeout-safe retry additive while still refusing
+    # to proceed if a target contains data that is not byte/value-identical
+    # to the corresponding original rows.
+    existing_verified: dict[str, dict[str, int]] = {}
+    for group in config["groups"]:
+        source_key = group["source"]
+        source = sources[source_key]
+        for target_group in group["targets"]:
+            target_key = target_group["key"]
+            target = targets[target_key]
+            buckets = [int(value) for value in target_group["buckets"]]
+            existing_verified.setdefault(target_key, {})
+            for table, bucket_col in (("players", "id"), ("player_snapshots", "player_id")):
+                target_count = report["target"][target_key][table]
+                if target_count:
+                    cols = expected_cols[table]
+                    stmt = bucket_select(table, cols, bucket_col, buckets)
+                    key_indices = (
+                        (cols.index("player_id"), cols.index("id"))
+                        if table == "player_snapshots"
+                        else (cols.index("id"),)
+                    )
+                    matched = compare_subset_rows(
+                        stream_rows(source, stmt, (buckets,)),
+                        stream_rows(target, stmt, (buckets,)),
+                        key_indices,
+                        f"{target_key}/{table}",
+                    )
+                else:
+                    matched = 0
+                if matched != target_count:
+                    raise RuntimeError(
+                        f"target {target_key}/{table} contains rows outside its verified source subset"
+                    )
+                existing_verified[target_key][table] = matched
+
+            if report["target"][target_key]["database_bytes"] >= SAFE_TARGET_LIMIT:
+                raise RuntimeError(f"target {target_key} is at or above the 900 MiB safety ceiling")
+
+    meta_source = sources["shard-01"]
+    meta_cols = expected_cols["meta"]
+    meta_stmt = sql.SQL("SELECT {} FROM public.meta ORDER BY key").format(
+        sql.SQL(", ").join(sql.Identifier(name) for name in meta_cols)
+    )
+    control_target = targets["shard-01"]
+    control_meta_count = report["target"]["shard-01"]["meta"]
+    if control_meta_count:
+        verified_meta = compare_subset_rows(
+            stream_rows(meta_source, meta_stmt),
+            stream_rows(control_target, meta_stmt),
+            (meta_cols.index("key"),),
+            "shard-01/meta",
+        )
+    else:
+        verified_meta = 0
+    if verified_meta != control_meta_count:
+        raise RuntimeError("control metadata contains rows outside the verified source subset")
+    existing_verified["shard-01"]["meta"] = verified_meta
+    for key in targets:
+        if key != "shard-01" and report["target"][key]["meta"] != 0:
+            raise RuntimeError(f"unexpected control metadata exists on {key}")
+
+    # The legacy attempt tables are merged by ID and routed with the new
+    # seven-shard modulo. Check any prior destination rows for exact value
+    # parity before allowing an idempotent retry.
+    route_keys = sorted(key for key in targets if key != "shard-01")
+    attempt_cols = expected_cols["player_fetch_attempts"]
+    attempt_key_index = (attempt_cols.index("player_id"),)
+    for index, target_key in enumerate(route_keys):
+        target = targets[target_key]
+        target_count = report["target"][target_key]["player_fetch_attempts"]
+        if target_count:
+            expected_iters = []
+            for source_key in ("shard-02", "shard-03", "shard-04"):
+                statement = sql.SQL(
+                    "SELECT {} FROM public.player_fetch_attempts "
+                    "WHERE mod(player_id, %s) = %s ORDER BY player_id"
+                ).format(sql.SQL(", ").join(sql.Identifier(name) for name in attempt_cols))
+                expected_iters.append(stream_rows(
+                    sources[source_key], statement, (len(route_keys), index)
+                ))
+            expected = heapq.merge(*expected_iters, key=lambda row: int(row[0]))
+            actual_stmt = ordered_query(
+                "player_fetch_attempts", attempt_cols, "player_id"
+            )
+            matched = compare_subset_rows(
+                expected, stream_rows(target, actual_stmt),
+                attempt_key_index, f"{target_key}/player_fetch_attempts",
+            )
+        else:
+            matched = 0
+        if matched != target_count:
+            raise RuntimeError(
+                f"target {target_key}/player_fetch_attempts contains rows outside its verified source subset"
+            )
+        existing_verified.setdefault(target_key, {})["player_fetch_attempts"] = matched
+
+    report["existing_target_rows_verified"] = existing_verified
+    for connection in (*sources.values(), *targets.values()):
+        connection.commit()
 
     # Source attempt tables should partition IDs uniquely. This query is small
     # compared with the table payload and is read-only.
@@ -497,13 +645,17 @@ def copy(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             target_key = target_group["key"]
             target = targets[target_key]
             buckets = [int(value) for value in target_group["buckets"]]
+            player_cols = table_columns(source, "players")
+            source.commit()
             report["player_rows_inserted"] += copy_table_subset(
-                source, target, "players", table_columns(source, "players"), "id", buckets
+                source, target, "players", player_cols, "id", buckets
             )
+            snapshot_cols = table_columns(source, "player_snapshots")
+            source.commit()
             report["snapshot_rows_inserted"] += copy_table_subset(
-                source, target, "player_snapshots", table_columns(source, "player_snapshots"),
-                "player_id", buckets
+                source, target, "player_snapshots", snapshot_cols, "player_id", buckets
             )
+            source.commit()
             print(f"Copied player/snapshot bucket group into {target_key}.", flush=True)
 
     report["meta_rows_inserted"] = copy_all_meta(
@@ -569,6 +721,13 @@ def main() -> int:
             # Preflight again in the same isolated run before any additive write.
             preflight = audit(config, source_connections, target_connections)
             print(json.dumps({"preflight": preflight}, indent=2), flush=True)
+            # Audit uses read-only statements that start transactions. Commit
+            # them before copying so untouched source shards are not left idle
+            # in an open transaction beyond Neon Free's idle timeout.
+            for connection in source_connections.values():
+                connection.commit()
+            for connection in target_connections.values():
+                connection.commit()
             copied = copy(config, source_connections, target_connections)
             print(json.dumps({"copy": copied}, indent=2), flush=True)
             sync_sequences(target_connections)
