@@ -73,18 +73,18 @@ runs:
             (.groups | type == "array" and length == 4)
           ' <<< "${response}" >/dev/null
           echo "::add-mask::${response}"
-          printf 'PS_SHARD_MIGRATION_CONFIG_JSON=%s\\n' "${response}" >> "${GITHUB_ENV}"
+          printf 'PS_SHARD_MIGRATION_CONFIG_JSON=%s\n' "${response}" >> "${GITHUB_ENV}"
 
-          database_url="$(jq -er '.targetDatabaseUrls[\"shard-01\"]' <<< "${response}")"
+          database_url="$(jq -er '.targetDatabaseUrls["shard-01"]' <<< "${response}")"
           shard_urls="$(jq -c '.targetDatabaseUrls' <<< "${response}")"
           project_ids="$(jq -c '.targetProjectIds' <<< "${response}")"
           bucket_map="$(jq -c '.targetBucketMap' <<< "${response}")"
           echo "::add-mask::${database_url}"
           echo "::add-mask::${shard_urls}"
           {
-            printf 'DATABASE_URL=%s\\n' "${database_url}"
-            printf 'SHARD_DATABASE_URLS=%s\\n' "${shard_urls}"
-            printf 'SHARD_PROJECT_IDS=%s\\n' "${project_ids}"
-            printf 'SHARD_BUCKET_MAP=%s\\n' "${bucket_map}"
+            printf 'DATABASE_URL=%s\n' "${database_url}"
+            printf 'SHARD_DATABASE_URLS=%s\n' "${shard_urls}"
+            printf 'SHARD_PROJECT_IDS=%s\n' "${project_ids}"
+            printf 'SHARD_BUCKET_MAP=%s\n' "${bucket_map}"
           } >> "${GITHUB_ENV}"
           unset database_url shard_urls project_ids bucket_map response
