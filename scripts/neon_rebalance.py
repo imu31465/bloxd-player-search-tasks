@@ -348,6 +348,7 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
         report["source"][source_key] = row
         report["orphan_snapshots"] += row["orphan_snapshots"]
         report["attempt_source_rows"] += row["player_fetch_attempts"]
+        source.commit()
         if source_key != "shard-01" and row["meta"] != 0:
             raise RuntimeError("unexpected non-control meta rows exist; refusing to omit them")
 
@@ -360,6 +361,7 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
             "database_bytes": table_size(target),
         }
         report["target"][target_key] = row
+        target.commit()
 
     source_bucket_totals = {
         f"shard-{i:02d}": {
@@ -384,6 +386,7 @@ def audit(config: dict[str, Any], sources: dict[str, psycopg.Connection],
                 )[0])
                 source_bucket_totals[source_key][table] += bucket_rows
                 report.setdefault("bucket_rows", {}).setdefault(target_key, {})[table] = bucket_rows
+                source.commit()
 
     for source_key, totals in source_bucket_totals.items():
         source_row = report["source"][source_key]
