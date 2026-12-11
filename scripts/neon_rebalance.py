@@ -18,7 +18,7 @@ from typing import Any, Iterable, Iterator, Sequence
 import psycopg
 from psycopg import sql
 
-BATCH_SIZE = 2000
+BATCH_SIZE = 5000
 SAFE_TARGET_LIMIT = 900 * 1024 * 1024
 TABLES = ("players", "player_snapshots", "meta", "player_fetch_attempts")
 MIGRATION_LOCK = (20261211, 804)
