@@ -116,6 +116,11 @@ jobs:
       - name: Install standalone migration driver
         run: python -m pip install "psycopg[binary]>=3.2,<4.0"
 
+      - name: Compile migration and cursor-preserving activation drivers
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/neon_rebalance.py scripts/resume_eight_shard_cutover.py
+
       - name: Perform requested operation
         id: requested
         env:
