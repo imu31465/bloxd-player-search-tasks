@@ -1,7 +1,12 @@
 name: Neon shard rebalance (additive)
-run-name: Neon shard rebalance / ${{ inputs.operation }}
+run-name: Neon shard rebalance / ${{ github.event_name == 'push' && 'trigger-file' || inputs.operation }}
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "NEON_REBALANCE.json"
   workflow_dispatch:
     inputs:
       operation:
@@ -39,7 +44,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
-          OPERATION: ${{ inputs.operation }}
         shell: bash
         run: |
           set -euo pipefail
@@ -77,7 +81,6 @@ jobs:
           PY
 
       - name: Clone exact production writer source and initialize target schemas
-        if: ${{ inputs.operation != 'verify' }}
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           APP_ENV: development
@@ -115,10 +118,19 @@ jobs:
 
       - name: Perform requested operation
         env:
-          OPERATION: ${{ inputs.operation }}
+          WORKFLOW_OPERATION: ${{ inputs.operation }}
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            OPERATION="$(jq -er '.operation' NEON_REBALANCE.json)"
+          else
+            OPERATION="$WORKFLOW_OPERATION"
+          fi
+          case "$OPERATION" in
+            audit|copy|verify) ;;
+            *) echo "::error::Invalid migration operation."; exit 2 ;;
+          esac
           python scripts/neon_rebalance.py "$OPERATION" | tee neon-rebalance-report.json
 
       - name: Upload non-sensitive migration report
