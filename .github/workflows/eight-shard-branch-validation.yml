@@ -57,6 +57,11 @@ jobs:
               "production availability expects eight": 'payload.get("shards") != 8' in availability,
               "source validation checks eight runtime shards": "range(1, 9)" in validation and "payload.get(\"shards\") != 8" in validation,
               "source validation uses OIDC runtime config": "mode: runtime" in validation,
+              "source validation shares writer lock": "group: player-search-writers" in validation,
+              "source validation blocks active controllers before production reads": "blocked_workflows = {426133178, 426133230, 426133266, 428603238}" in validation,
+              "production availability shares writer lock": "group: player-search-writers" in availability,
+              "production availability blocks active controllers": "blocked_workflows = {426133178, 426133230, 426133266, 428603238}" in availability,
+              "name scan blocks active writers and controllers": "blocked_workflows = {426133178, 426133230, 426133266, 428603238}" in name_scan,
           }
           for label, passed in checks.items():
               print(f"{label}: {'OK' if passed else 'MISSING'}")
