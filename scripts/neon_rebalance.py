@@ -117,12 +117,15 @@ def table_columns(conn: psycopg.Connection, table: str, expected: list[str] | No
 
 
 def bucket_select(table: str, cols: Sequence[str], bucket_column: str, buckets: list[int]) -> sql.Composed:
-    return sql.SQL("SELECT {} FROM {} WHERE mod({}, 64) = ANY(%s) ORDER BY {}").format(
+    if table == "player_snapshots":
+        ordering = sql.SQL(" ORDER BY player_id, id")
+    else:
+        ordering = sql.SQL(" ORDER BY id")
+    return sql.SQL("SELECT {} FROM {} WHERE mod({}, 64) = ANY(%s)").format(
         sql.SQL(", ").join(sql.Identifier(name) for name in cols),
         sql.Identifier("public", table),
         sql.Identifier(bucket_column),
-        sql.Identifier(bucket_column if table == "player_snapshots" else "id"),
-    )
+    ) + ordering
 
 
 def stream_rows(
