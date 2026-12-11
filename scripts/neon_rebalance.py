@@ -17,6 +17,7 @@ from typing import Any, Iterable, Iterator, Sequence
 
 import psycopg
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 BATCH_SIZE = 5000
 SAFE_TARGET_LIMIT = 900 * 1024 * 1024
@@ -146,6 +147,15 @@ def stream_rows(
             yield from batch
 
 
+def adapt_insert_row(row: tuple) -> tuple:
+    """Wrap Python JSON values explicitly for psycopg 3's PostgreSQL JSONB adapter."""
+    return tuple(Jsonb(value) if isinstance(value, (dict, list)) else value for value in row)
+
+
+def execute_insert_batch(cursor, statement, rows: list[tuple]) -> None:
+    cursor.executemany(statement, [adapt_insert_row(row) for row in rows])
+
+
 def insert_query(table: str, cols: Sequence[str]) -> sql.Composed:
     placeholders = sql.SQL(", ").join(sql.Placeholder() for _ in cols)
     return sql.SQL("INSERT INTO {} ({}) VALUES ({}) ON CONFLICT DO NOTHING").format(
@@ -171,12 +181,12 @@ def copy_table_subset(
         for row in stream_rows(source, statement, (buckets,)):
             batch.append(row)
             if len(batch) >= BATCH_SIZE:
-                target_cursor.executemany(insert, batch)
+                execute_insert_batch(target_cursor, insert, batch)
                 target.commit()
                 copied += len(batch)
                 batch.clear()
         if batch:
-            target_cursor.executemany(insert, batch)
+            execute_insert_batch(target_cursor, insert, batch)
             target.commit()
             copied += len(batch)
     return copied
@@ -193,12 +203,12 @@ def copy_all_meta(source: psycopg.Connection, target: psycopg.Connection, cols: 
         for row in stream_rows(source, select):
             batch.append(row)
             if len(batch) >= BATCH_SIZE:
-                target_cursor.executemany(insert, batch)
+                execute_insert_batch(target_cursor, insert, batch)
                 target.commit()
                 copied += len(batch)
                 batch.clear()
         if batch:
-            target_cursor.executemany(insert, batch)
+            execute_insert_batch(target_cursor, insert, batch)
             target.commit()
             copied += len(batch)
     return copied
@@ -213,26 +223,33 @@ def copy_attempts(config: dict[str, Any], sources: dict[str, psycopg.Connection]
     totals = {key: 0 for key in route_keys}
     buffers: dict[str, list[tuple]] = {key: [] for key in route_keys}
 
+    # Merge all three legacy journal sources by player ID before routing. This
+    # keeps every destination's copied prefix stable and makes failed copies
+    # safe to resume with ON CONFLICT DO NOTHING.
+    source_streams = []
     for source_key in ("shard-02", "shard-03", "shard-04"):
         source = sources[source_key]
         select = sql.SQL("SELECT {} FROM public.player_fetch_attempts ORDER BY player_id").format(
             sql.SQL(", ").join(sql.Identifier(name) for name in cols)
         )
-        for row in stream_rows(source, select):
-            target_key = route_keys[int(row[0]) % len(route_keys)]
-            batch = buffers[target_key]
-            batch.append(row)
-            if len(batch) >= BATCH_SIZE:
-                with targets[target_key].cursor() as cur:
-                    cur.executemany(insert, batch)
-                targets[target_key].commit()
-                totals[target_key] += len(batch)
-                buffers[target_key] = []
+        source_streams.append(stream_rows(source, select))
+
+    merged = heapq.merge(*source_streams, key=lambda row: int(row[0]))
+    for row in merged:
+        target_key = route_keys[int(row[0]) % len(route_keys)]
+        batch = buffers[target_key]
+        batch.append(row)
+        if len(batch) >= BATCH_SIZE:
+            with targets[target_key].cursor() as cur:
+                execute_insert_batch(cur, insert, batch)
+            targets[target_key].commit()
+            totals[target_key] += len(batch)
+            buffers[target_key] = []
 
     for target_key, batch in buffers.items():
         if batch:
             with targets[target_key].cursor() as cur:
-                cur.executemany(insert, batch)
+                execute_insert_batch(cur, insert, batch)
             targets[target_key].commit()
             totals[target_key] += len(batch)
     return totals
