@@ -19,6 +19,7 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   cutover-gate:
@@ -78,6 +79,11 @@ jobs:
       group: sweep-${{ matrix.shard }}
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+      - name: Load protected eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -123,10 +129,6 @@ jobs:
 
       - name: Run shard
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           SWEEP_MINUTES_INPUT: ${{ inputs.minutes }}
           BLOXD_REQUIRE_FRESH_SP: "1"
