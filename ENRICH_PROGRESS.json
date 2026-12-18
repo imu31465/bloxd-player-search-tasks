@@ -2,10 +2,10 @@
   "status": "paused",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
-  "total_runs_observed": 1286,
+  "total_runs_observed": 1287,
   "completed_shards": [],
-  "last_run_id": 50003298921,
-  "last_seen_at": "2026-12-17T07:44:03.889557+00:00",
+  "last_run_id": 50245647859,
+  "last_seen_at": "2026-12-18T07:08:58.206634+00:00",
   "latest_workers": {
     "0": {
       "cursor_start": 4977010,
@@ -195,7 +195,7 @@
   "maintenance_activation_run_id": 47548111586,
   "maintenance_overlap_run_id": 47549014438,
   "latest_live_max_id": 6262206,
-  "last_gate_only_run_id": 50003298921,
+  "last_gate_only_run_id": 50245647859,
   "last_gate_only_reason": "cutover-disabled",
   "last_recovery": {
     "at": "2026-12-06T12:27:19.285735+00:00",
