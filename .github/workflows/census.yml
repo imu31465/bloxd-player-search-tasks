@@ -2,7 +2,7 @@ name: census
 
 on:
   schedule:
-    - cron: "47 * * * *"
+    - cron: "47 1,7,13,19 * * *"  # 4/day, aggregated to fit Neon free quota
   push:
     branches:
       - main
@@ -16,7 +16,7 @@ on:
         default: "0"
 
 # A run snapshots the saved census cursor, then fans one bounded range out to
-# four independent runners. Each writes its disjoint shard to Neon; only the
+# eight independent runners. Each writes its disjoint shard to Neon; only the
 # finalizer advances the shared cursor. Never overlap census plans.
 concurrency:
   group: player-search-writers
@@ -25,6 +25,7 @@ concurrency:
 permissions:
   actions: write
   contents: read
+  id-token: write
 
 jobs:
   cutover-gate:
@@ -124,16 +125,17 @@ jobs:
           print("shard partition checks passed")
           PY
 
+      - uses: actions/checkout@v4
+      - name: Load eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Snapshot moving frontier and create shard plan
         id: plan
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           CENSUS_WINDOW_INPUT: ${{ inputs.window }}
           PYTHONDONTWRITEBYTECODE: "1"
-          SHARD_COUNT: "4"
+          SHARD_COUNT: "8"
         working-directory: src
         run: |
           WINDOW="${CENSUS_WINDOW_INPUT:-0}"
@@ -155,7 +157,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix:
         shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
     steps:
@@ -184,12 +186,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r src/requirements.txt
 
+      - uses: actions/checkout@v4
+      - name: Load eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Scan and store assigned ID range in Neon
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           PYTHONDONTWRITEBYTECODE: "1"
           SCAN_PLAN: ${{ needs.prepare.outputs.plan }}
           CENSUS_RUN_ID: ${{ github.run_id }}
@@ -233,12 +236,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r src/requirements.txt
 
+      - uses: actions/checkout@v4
+      - name: Load eight-shard database configuration
+        uses: ./.github/actions/load-db-config
+        with:
+          mode: runtime
       - name: Validate DB receipts and advance frontier
         env:
-          DATABASE_URL: ${{ secrets.SHARD_01_DATABASE_URL }}
-          SHARD_DATABASE_URLS: ${{ secrets.SHARD_DATABASE_URLS }}
-          SHARD_BUCKET_MAP: '["shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-01","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-02","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-03","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04","shard-04"]'
-          SHARD_PROJECT_IDS: '{"shard-01":"old-haze-17838481","shard-02":"twilight-violet-22165713","shard-03":"sparkling-star-88747543","shard-04":"super-meadow-54405222"}'
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           PYTHONDONTWRITEBYTECODE: "1"
           SCAN_PLAN: ${{ needs.prepare.outputs.plan }}

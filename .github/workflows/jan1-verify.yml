@@ -1,0 +1,51 @@
+name: jan1 verify kickoff
+
+# 2027-01-01 00:00 UTC にNeon無料枠がリセットされた直後、照合（verify）を
+# 自動で開始する。照合結果を見ずにwriterを再開することはしない:
+# verify完了後に確認用Issueを作り、再開は人が結果を見てから行う。
+# cronは毎年1/1に発火するが、2027年以外は最初のstepで何もせず終わる。
+
+on:
+  schedule:
+    - cron: "17 0 1 1 *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+
+jobs:
+  kickoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Start exact verification (2027 only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          year="$(date -u +%Y)"
+          if [[ "${{ github.event_name }}" == "schedule" && "$year" != "2027" ]]; then
+            echo "Not 2027 ($year); nothing to do."
+            exit 0
+          fi
+          gh api --method POST \
+            "repos/${REPOSITORY}/actions/workflows/neon-shard-migration.yml/dispatches" \
+            -f ref=main -f "inputs[operation]=verify"
+          echo "verify dispatched"
+      - name: Open confirmation issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "schedule" && "$(date -u +%Y)" != "2027" ]]; then
+            exit 0
+          fi
+          gh api --method POST "repos/${REPOSITORY}/issues" \
+            -f title="1/1照合（verify）開始: 結果確認後にwriter再開" \
+            -f body="Neon無料枠リセット後、neon-shard-migration の verify を自動開始しました。手順: 1) verify結果（exact_verification）が全件一致か確認 2) 差分があれば内容を特定（copy再実行はしない） 3) 一致したら resume を実行してwriter再開 4) gateway /health が shards=8 で ok か確認 5) census/enrich が新しい運転時間帯で回るか確認。verify結果を見ずに再開しないこと。"

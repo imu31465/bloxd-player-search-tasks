@@ -7,7 +7,7 @@ on:
     paths:
       - ".github/workflows/production-availability.yml"
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7 3,9,15,21 * * *"  # 4/day: each check wakes all shards; hourly checks would burn the free quota
   workflow_dispatch:
 
 permissions:
