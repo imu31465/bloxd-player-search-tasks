@@ -1,12 +1,12 @@
 {
-  "enabled": false,
+  "enabled": true,
   "activated_at": "2026-11-23T12:59:21.461Z",
   "altare_production_commit": "f9dc395e22c268f739297ff8c591f705c6a0a504",
   "validation_run_id": 45179000969,
-  "note": "Production Census and Enrich writers re-enabled after verified fetch-attempt journal migration and shard-01 Meta compaction. All ten persisted v2 cursors and the retained retry cursor are preserved; the full-profile rolling refresh is not yet complete.",
+  "note": "Writer resumed 2026-12-22 JST by imu decision (player count keeps growing; collect early). Pre-resume 8-shard state recorded in pre-resume-snapshot-2026-12-22.json (players 5803459 / snapshots 4646600, matching 2026-12-11 copy). 2027-01-01 parity verify must compare old 4 shards against that recorded snapshot, not live 8-shard data.",
   "last_paused_at": "2026-12-06T03:25:00Z",
-  "resumed_at": "2026-12-06T12:27:19.285735+00:00",
-  "last_resume_reason": "verified-fetch-journal-migration-and-meta-compaction",
+  "resumed_at": "2026-12-21T17:13:15.996948+00:00",
+  "last_resume_reason": "imu-decision-2026-12-22-resume-now-pre-resume-snapshot-recorded",
   "paused_at": "2026-12-10T10:26:32Z",
   "pause_reason": "free-tier-1GiB-shard-capacity-blocks-enrich-and-census-writes; resume only after a reviewed no-paid capacity remediation"
 }
