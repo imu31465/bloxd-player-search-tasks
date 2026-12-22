@@ -9,5 +9,6 @@
   "maintenance_transition_policy": "after_run_commit",
   "maintenance_after_run_id": 47548111586,
   "maintenance_overlap_run_id": 47549014438,
-  "note": "Explicit operator-authorized cursor-preserving early handoff. Activate from the successfully recorded Enrich Run #905 cursors, retaining pending fetch-cap work. Permit only already-running Enrich Run #906 to finish under its original fixed watermark. All subsequent runs omit --target-max-id and use the live database maximum, continuously traversing all existing and newly discovered players. The original fixed-generation first pass and final four-shard acceptance are not being claimed as complete."
+  "note": "Explicit operator-authorized cursor-preserving early handoff. Activate from the successfully recorded Enrich Run #905 cursors, retaining pending fetch-cap work. Permit only already-running Enrich Run #906 to finish under its original fixed watermark. All subsequent runs omit --target-max-id and use the live database maximum, continuously traversing all existing and newly discovered players. The original fixed-generation first pass and final four-shard acceptance are not being claimed as complete.",
+  "controller_wake_note": "2026-12-23 JST: enrich controller unwedged (gate-only fix); this touch wakes enrich-continuation via its push path trigger."
 }
