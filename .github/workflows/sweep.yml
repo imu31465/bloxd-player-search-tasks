@@ -123,6 +123,8 @@ jobs:
           echo "Fresh browser-captured SP token passed live mint validation."
 
       - uses: actions/checkout@v4
+        with:
+          clean: false  # keep cloned src/ (default clean deletes it)
       - name: Load eight-shard database configuration
         uses: ./.github/actions/load-db-config
         with:
