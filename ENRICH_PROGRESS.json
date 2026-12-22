@@ -2,10 +2,10 @@
   "status": "running",
   "started_at": "2026-11-24T04:10:08Z",
   "starting_run_id": 45324488471,
-  "total_runs_observed": 1292,
+  "total_runs_observed": 1293,
   "completed_shards": [],
-  "last_run_id": 51004917509,
-  "last_seen_at": "2026-12-22T15:40:00+00:00",
+  "last_run_id": 51105467576,
+  "last_seen_at": "2026-12-22T20:08:46.964640+00:00",
   "latest_workers": {
     "0": {
       "cursor_start": 4977010,
@@ -195,8 +195,8 @@
   "maintenance_activation_run_id": 47548111586,
   "maintenance_overlap_run_id": 47549014438,
   "latest_live_max_id": 6262206,
-  "last_gate_only_run_id": 51004917509,
-  "last_gate_only_reason": "outside-enrichment-window",
+  "last_gate_only_run_id": 51105467576,
+  "last_gate_only_reason": "cutover-disabled",
   "last_recovery": {
     "at": "2026-12-06T12:27:19.285735+00:00",
     "reason": "fetch-attempt-journal-migrated-and-meta-compacted",
