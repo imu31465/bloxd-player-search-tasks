@@ -177,6 +177,8 @@ jobs:
           echo "Fresh browser-captured SP token passed live mint validation."
 
       - uses: actions/checkout@v4
+        with:
+          clean: false  # keep cloned src/ (default clean deletes it)
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
       - name: Load eight-shard database configuration
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
