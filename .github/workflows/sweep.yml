@@ -79,6 +79,10 @@ jobs:
       group: sweep-${{ matrix.shard }}
       cancel-in-progress: false
     steps:
+      # Checkout must precede the src clone: a first checkout into a
+      # workspace without .git deletes all existing contents (incl. src/),
+      # regardless of the clean input.
+      - uses: actions/checkout@v4
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -122,9 +126,6 @@ jobs:
           printf 'BLOXD_3PSIDMCSP=%s\n' "$SP" >> "$GITHUB_ENV"
           echo "Fresh browser-captured SP token passed live mint validation."
 
-      - uses: actions/checkout@v4
-        with:
-          clean: false  # keep cloned src/ (default clean deletes it)
       - name: Load eight-shard database configuration
         uses: ./.github/actions/load-db-config
         with:

@@ -86,6 +86,10 @@ jobs:
       plan: ${{ steps.plan.outputs.plan }}
       source_sha: ${{ steps.plan.outputs.source_sha }}
     steps:
+      # Checkout must precede the src clone: a first checkout into a
+      # workspace without .git deletes all existing contents (incl. src/),
+      # regardless of the clean input.
+      - uses: actions/checkout@v4
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -125,9 +129,6 @@ jobs:
           print("shard partition checks passed")
           PY
 
-      - uses: actions/checkout@v4
-        with:
-          clean: false  # keep cloned src/ (default clean deletes it)
       - name: Load eight-shard database configuration
         uses: ./.github/actions/load-db-config
         with:
@@ -163,6 +164,10 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
     steps:
+      # Checkout must precede the src clone: a first checkout into a
+      # workspace without .git deletes all existing contents (incl. src/),
+      # regardless of the clean input.
+      - uses: actions/checkout@v4
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -188,9 +193,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r src/requirements.txt
 
-      - uses: actions/checkout@v4
-        with:
-          clean: false  # keep cloned src/ (default clean deletes it)
       - name: Load eight-shard database configuration
         uses: ./.github/actions/load-db-config
         with:
@@ -215,6 +217,10 @@ jobs:
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
     timeout-minutes: 15
     steps:
+      # Checkout must precede the src clone: a first checkout into a
+      # workspace without .git deletes all existing contents (incl. src/),
+      # regardless of the clean input.
+      - uses: actions/checkout@v4
       - name: Clone task sources (read-only deploy key)
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -240,9 +246,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r src/requirements.txt
 
-      - uses: actions/checkout@v4
-        with:
-          clean: false  # keep cloned src/ (default clean deletes it)
       - name: Load eight-shard database configuration
         uses: ./.github/actions/load-db-config
         with:

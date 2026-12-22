@@ -123,6 +123,11 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
+      # Checkout must precede the src clone: a first checkout into a
+      # workspace without .git deletes all existing contents (incl. src/),
+      # regardless of the clean input.
+      - uses: actions/checkout@v4
+        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
       - name: Clone task sources at the pinned runner revision
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
         env:
@@ -176,10 +181,6 @@ jobs:
           printf 'BLOXD_3PSIDMCSP=%s\n' "$SP" >> "$GITHUB_ENV"
           echo "Fresh browser-captured SP token passed live mint validation."
 
-      - uses: actions/checkout@v4
-        with:
-          clean: false  # keep cloned src/ (default clean deletes it)
-        if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
       - name: Load eight-shard database configuration
         if: ${{ (!inputs.force_ids && !contains(needs.cutover-gate.outputs.completed_shards, format(',{0},', matrix.shard))) || (inputs.force_ids && matrix.shard == 0) }}
         uses: ./.github/actions/load-db-config
