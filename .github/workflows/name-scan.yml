@@ -59,6 +59,8 @@ jobs:
         run: pip install -r src/requirements.txt
 
       - uses: actions/checkout@v4
+        with:
+          clean: false  # keep cloned src/ (default clean deletes it)
       - name: Load eight-shard database configuration
         uses: ./.github/actions/load-db-config
         with:
