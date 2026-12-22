@@ -8,9 +8,11 @@ on:
     paths:
       - "ENRICH_NOW.json"
   schedule:
-    # Daily safety-net entry point. The continuation controller owns the
-    # bounded follow-up batches and respects census/sweep writer windows.
-    - cron: "37 1 * * *"
+    # Daily safety-net entry points, just inside the two enrichment
+    # windows (02:00-03:00 / 14:00-15:00 UTC) the cutover-gate enforces.
+    # The old "37 1" slot ran before the window opened, so every scheduled
+    # run was gate-skipped and no writer ever started from schedule.
+    - cron: "5 2,14 * * *"
   workflow_dispatch:
     inputs:
       force_ids:

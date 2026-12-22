@@ -813,6 +813,23 @@ jobs:
           minutes_since_writer = min(recent_slot_ages)
           if active:
               print("false|another-writer-is-active-or-queued")
+          elif now.hour not in (2, 14):
+              # enrich.yml's cutover-gate only opens 02:00-03:00 / 14:00-15:00
+              # UTC. Dispatching outside the window creates a gate-skipped
+              # run and no writer work, so wait for the window instead.
+              # If it is farther than this job can wait, end now and let a
+              # later poll retry rather than holding the controller group.
+              starts = []
+              for hour in (2, 14):
+                  slot = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+                  if slot <= now:
+                      slot += timedelta(days=1)
+                  starts.append((slot - now).total_seconds() / 60)
+              minutes_to_window = min(starts)
+              if minutes_to_window > 75:
+                  print(f"false|outside-enrichment-window-far-{minutes_to_window:.0f}-minutes")
+              else:
+                  print(f"false|outside-enrichment-window-{minutes_to_window:.0f}-minutes")
           elif has_recent_successful_census:
               print(f"true|{recent_census_reason};scheduled-duplicate-will-be-skipped")
           elif minutes_since_writer <= 15:
@@ -829,6 +846,11 @@ jobs:
             echo "writer guard: ${reason}"
             if [[ "${safe}" == "true" ]]; then
               echo "safe=true" >> "$GITHUB_OUTPUT"
+              echo "reason=${reason}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "${reason}" == outside-enrichment-window-far-* ]]; then
+              echo "safe=false" >> "$GITHUB_OUTPUT"
               echo "reason=${reason}" >> "$GITHUB_OUTPUT"
               exit 0
             fi
